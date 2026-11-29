@@ -110,20 +110,6 @@ test('categorizeK5Firmware lists the V1 LBJ/TDCS images together', () => {
   assert.equal(entries[1].version, '1.0.3');
 });
 
-test('categorizeK5Firmware lists the TDCS TX build separately', () => {
-  const entries = catalog.categorizeK5Firmware([
-    { name: 'k5tdcstx-v1.0.0.bin', size: 54002 },
-    { name: 'k5lbj-v1.1.1.bin', size: 60426 }
-  ]);
-  assert.equal(entries.length, 2);
-  assert.equal(entries[0].name, 'k5lbj-v1.1.1.bin');
-  assert.equal(entries[0].label, 'K5/K6 V1 LBJ/TDCS');
-  const tx = entries.find(e => e.name === 'k5tdcstx-v1.0.0.bin');
-  assert.equal(tx.version, '1.0.0');
-  assert.equal(tx.label, 'K5/K6 V1 TDCS TX');
-  assert.equal(tx.base, 'k5tdcstx');
-});
-
 test('categorizeApps groups and sorts versions numerically', () => {
   const groups = catalog.categorizeApps([
     { name: 'LBJRX.v5.5.0.app', size: 6058 },

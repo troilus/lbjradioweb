@@ -171,17 +171,11 @@
   // V3/K1 firmware lists: they are too small for those radios and use the old
   // bootloader protocol. They get their own page and their own list.
   const K5_TDCS_PATTERN = /^k5tdcs(?:[-_.]|$)/i;
-  const K5_TDCS_TX_PATTERN = /^k5tdcstx(?:[-_.]|$)/i;
   const K5_LBJ_PATTERN = /^k5lbj(?:[-_.]|$)/i;
 
   function isK5TdcsFile(name) {
     return typeof name === 'string' &&
       /\.bin$/i.test(name) && K5_TDCS_PATTERN.test(name);
-  }
-
-  function isK5TdcsTxFile(name) {
-    return typeof name === 'string' &&
-      /\.bin$/i.test(name) && K5_TDCS_TX_PATTERN.test(name);
   }
 
   function isK5LbjFile(name) {
@@ -194,11 +188,6 @@
     return match ? match[1] : '';
   }
 
-  function parseK5TdcsTxVersion(name) {
-    const match = String(name || '').match(/^k5tdcstx[-_.]v?(\d+(?:\.\d+)*)/i);
-    return match ? match[1] : '';
-  }
-
   function parseK5LbjVersion(name) {
     const match = String(name || '').match(/^k5lbj[-_.]v?(\d+(?:\.\d+)*)/i);
     return match ? match[1] : '';
@@ -206,23 +195,19 @@
 
   function categorizeK5Firmware(files) {
     return (Array.isArray(files) ? files : [])
-      .filter(file => isK5TdcsFile(file && file.name) ||
-                      isK5TdcsTxFile(file && file.name) ||
-                      isK5LbjFile(file && file.name))
+      .filter(file => isK5TdcsFile(file && file.name) || isK5LbjFile(file && file.name))
       .map(file => {
         const name = file.name;
         const lbj = isK5LbjFile(name);
-        const tx = isK5TdcsTxFile(name);
         return {
           name,
           kind: 'firmware',
-          base: tx ? 'k5tdcstx' : (lbj ? 'k5lbj' : 'k5tdcs'),
-          group: tx ? 'k5tdcstx' : 'k5tdcs',
-          // The TX build is a TDCS-only test transmitter; the other two are
-          // the V1 railway receivers (LBJ/TDCS or TDCS only).
-          label: tx ? 'K5/K6 V1 TDCS TX' : 'K5/K6 V1 LBJ/TDCS',
-          version: tx ? parseK5TdcsTxVersion(name)
-                      : (lbj ? parseK5LbjVersion(name) : parseK5TdcsVersion(name)),
+          base: lbj ? 'k5lbj' : 'k5tdcs',
+          group: 'k5tdcs',
+          // Both images belong to the same V1 railway build; the newer one
+          // decodes TDCS and LBJ, the older one TDCS only.
+          label: 'K5/K6 V1 LBJ/TDCS',
+          version: lbj ? parseK5LbjVersion(name) : parseK5TdcsVersion(name),
           size: Number(file.size) || 0,
           path: ARCHIVE_PATH + '/' + name,
           url: downloadUrl(name)
@@ -486,8 +471,7 @@
     // pure helpers
     isFirmwareFile, isAppFile, splitVersionedName, parseFirmwareName, parseAppName,
     categorizeFirmware, categorizeApps, groupEntries, downloadUrl, compareVersionDesc,
-    isK5TdcsFile, isK5TdcsTxFile, parseK5TdcsVersion, parseK5TdcsTxVersion,
-    categorizeK5Firmware,
+    isK5TdcsFile, parseK5TdcsVersion, categorizeK5Firmware,
     isK5LbjFile, parseK5LbjVersion,
     formatSize, formatEntryLabel, flatten, findEntry, findNewestFor,
     // runtime
