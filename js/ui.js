@@ -9,7 +9,7 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.21";
+    const VERSION = "0.22";
     const ROUTES = ["guide", "calibration", "flash", "slots", "apps", "channels", "lbj-log", "k5tdcs"];
 
     const serial = window.LBJSerial;

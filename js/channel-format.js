@@ -108,6 +108,27 @@
 
   function parseRecord(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+    // An erased MR slot is all 0xFF.  The firmware does not decode the flag
+    // bytes bit by bit in that case: RADIO_ConfigureChannel() and
+    // SETTINGS_FetchChannelScanDisplayInfo() turn 0xFF into their defaults
+    // (frequency reverse off, wide, LOW 1, BCL off, TX lock on, no DTMF).
+    // Decoding 0xFF literally used to tick "frequency reverse" on a brand-new
+    // channel, and saving that bit made the radio swap RX and TX.
+    const flags = bytes[12];
+    const toneFlags = bytes[13];
+    const erasedFlags = flags === 0xFF;
+    const erasedToneFlags = toneFlags === 0xFF;
+
+    // Same clamps as RADIO_ConfigureChannel(): an out-of-range mode falls back
+    // to FM, a bad direction to OFF and a bad step to 12.5 kHz.
+    let modulation = bytes[11] >> 4;
+    if (modulation >= MODULATIONS.length) modulation = 0;
+    let direction = bytes[11] & 0x0F;
+    if (direction > 2) direction = 0;
+    let stepSetting = bytes[14];
+    if (stepSetting >= STEP_NAMES.length) stepSetting = 4;
+
     return {
       rxFreq: view.getUint32(0, true),
       txOffset: view.getUint32(4, true),
@@ -115,16 +136,16 @@
       txCode: bytes[9],
       rxCodeType: bytes[10] & 0x0F,
       txCodeType: bytes[10] >> 4,
-      modulation: bytes[11] >> 4,
-      direction: bytes[11] & 0x0F,
-      freqReverse: !!(bytes[12] & 1),
-      bandwidth: (bytes[12] >> 1) & 1,
-      outputPower: (bytes[12] >> 2) & 7,
-      bcl: !!(bytes[12] & 0x20),
-      txLock: !!(bytes[12] & 0x40),
-      dtmfDecode: !!(bytes[13] & 1),
-      pttIdMode: (bytes[13] >> 1) & 7,
-      stepSetting: bytes[14],
+      modulation,
+      direction,
+      freqReverse: erasedFlags ? false : !!(flags & 1),
+      bandwidth: erasedFlags ? 0 : (flags >> 1) & 1,
+      outputPower: erasedFlags ? 1 : (flags >> 2) & 7,
+      bcl: erasedFlags ? false : !!(flags & 0x20),
+      txLock: erasedFlags ? true : !!(flags & 0x40),
+      dtmfDecode: erasedToneFlags ? false : !!(toneFlags & 1),
+      pttIdMode: erasedToneFlags ? 0 : (toneFlags >> 1) & 7,
+      stepSetting,
       scrambling: bytes[15]
     };
   }

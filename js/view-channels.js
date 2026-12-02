@@ -339,24 +339,30 @@
         editingIndex = index;
         clearError();
 
+        // An erased slot decodes to 0xFF in every field.  Fill the dialog from
+        // the defaults a new channel starts with instead of the raw bits:
+        // otherwise "frequency reverse" arrives ticked and saving the channel
+        // swaps RX and TX on the radio.
+        const source = F.isValid(channel) ? channel : emptyChannelState(channel.num);
+
         if (modalTitle) modalTitle.textContent = t("channelEditTitle", channel.num + 1);
-        if (editName) editName.value = channel.name;
-        if (editRx) editRx.value = F.isValid(channel) ? F.formatFrequency(channel.rxFreq) : "";
-        if (editOffset) editOffset.value = channel.txOffset ? F.formatFrequency(channel.txOffset) : "";
-        if (editDirection) editDirection.value = String(channel.direction);
-        if (editRxToneType) editRxToneType.value = String(channel.rxCodeType);
-        if (editTxToneType) editTxToneType.value = String(channel.txCodeType);
-        fillToneCodes(editRxTone, channel.rxCodeType, channel.rxCode);
-        fillToneCodes(editTxTone, channel.txCodeType, channel.txCode);
-        if (editMod) editMod.value = String(channel.modulation);
-        if (editBw) editBw.value = String(channel.bandwidth);
-        if (editPower) editPower.value = String(channel.outputPower);
-        if (editStep) editStep.value = String(channel.stepSetting);
-        if (editScan) editScan.value = String(channel.scanlist);
-        if (editCompander) editCompander.value = String(channel.compander);
-        if (editBcl) editBcl.checked = Boolean(channel.bcl);
-        if (editTxLock) editTxLock.checked = Boolean(channel.txLock);
-        if (editReverse) editReverse.checked = Boolean(channel.freqReverse);
+        if (editName) editName.value = source.name;
+        if (editRx) editRx.value = F.isValid(source) ? F.formatFrequency(source.rxFreq) : "";
+        if (editOffset) editOffset.value = source.txOffset ? F.formatFrequency(source.txOffset) : "";
+        if (editDirection) editDirection.value = String(source.direction);
+        if (editRxToneType) editRxToneType.value = String(source.rxCodeType);
+        if (editTxToneType) editTxToneType.value = String(source.txCodeType);
+        fillToneCodes(editRxTone, source.rxCodeType, source.rxCode);
+        fillToneCodes(editTxTone, source.txCodeType, source.txCode);
+        if (editMod) editMod.value = String(source.modulation);
+        if (editBw) editBw.value = String(source.bandwidth);
+        if (editPower) editPower.value = String(source.outputPower);
+        if (editStep) editStep.value = String(source.stepSetting);
+        if (editScan) editScan.value = String(source.scanlist);
+        if (editCompander) editCompander.value = String(source.compander);
+        if (editBcl) editBcl.checked = Boolean(source.bcl);
+        if (editTxLock) editTxLock.checked = Boolean(source.txLock);
+        if (editReverse) editReverse.checked = Boolean(source.freqReverse);
 
         if (modal) {
             modal.classList.add("show");
@@ -413,6 +419,13 @@
         if (offset === null) {
             showError(t("channelInvalidOffset"));
             return;
+        }
+
+        // Editing a blank slot creates a channel: start from the empty-slot
+        // defaults so no 0xFF field (DTMF decode, scrambling, ...) is carried
+        // into the new record.
+        if (!F.isValid(channel)) {
+            Object.assign(channel, emptyChannelState(channel.num));
         }
 
         channel.name = name;

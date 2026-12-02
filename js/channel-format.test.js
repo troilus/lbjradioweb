@@ -143,6 +143,30 @@ test('isValid follows the firmware empty-slot marker', () => {
   assert.equal(F.isValid(F.parseChannel(0, record, name, Uint8Array.of(0xFF, 0xFF))), false);
 });
 
+test('erased record parses as the firmware defaults, not raw 0xFF bits', () => {
+  const channel = F.parseChannel(
+    0,
+    new Uint8Array(16).fill(0xFF),
+    new Uint8Array(16).fill(0xFF),
+    Uint8Array.of(0x07, 0x00)
+  );
+  assert.equal(F.isValid(channel), false);
+  // RADIO_ConfigureChannel() / SETTINGS_FetchChannelScanDisplayInfo():
+  // data[4] == 0xFF means reverse off, wide, LOW 1, BCL off, TX lock on.
+  assert.equal(channel.freqReverse, false);
+  assert.equal(channel.bandwidth, 0);
+  assert.equal(channel.outputPower, 1);
+  assert.equal(channel.bcl, false);
+  assert.equal(channel.txLock, true);
+  // data[5] == 0xFF means no DTMF decoding and no PTT ID.
+  assert.equal(channel.dtmfDecode, false);
+  assert.equal(channel.pttIdMode, 0);
+  // Out-of-range mode/direction/step fall back like the firmware.
+  assert.equal(channel.direction, 0);
+  assert.equal(channel.modulation, 0);
+  assert.equal(channel.stepSetting, 4);
+});
+
 test('GBK names encode to GB2312 and stay inside 10 bytes', { skip: !hasGbkDecoder() }, () => {
   const name = F.encodeName('北京');
   assert.equal(name.length, 16);
