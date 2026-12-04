@@ -22,6 +22,12 @@
     const MSG_DEV_INFO_RESP = 0x0515;
     const MSG_READ_FLASH = 0x0738;
     const MSG_READ_FLASH_RESP = 0x0739;
+    const MSG_ERASE_FLASH = 0x073A;
+    const MSG_ERASE_FLASH_RESP = 0x073B;
+    const MSG_WRITE_FLASH = 0x073C;
+    const MSG_WRITE_FLASH_RESP = 0x073D;
+    const MSG_CRC_FLASH = 0x073E;
+    const MSG_CRC_FLASH_RESP = 0x073F;
     const MSG_REBOOT = 0x05DD;
 
     // Calibration EEPROM (App/app/uart.c) — UV Studio's 0x051B/0x051D pair.
@@ -63,6 +69,11 @@
     const READ_CHUNK = 128;
     const COMMAND_TIMEOUT_MS = 2000;
     const COMMAND_RETRIES = 3;
+    // 0x073A/0x073C run the erase/program inside the command handler, so the
+    // reply only arrives after the flash has finished (tens of ms per sector).
+    const FLASH_OP_TIMEOUT_MS = 5000;
+    const FLASH_SECTOR = 0x1000;
+    const FLASH_CHUNK = 128;
     const DEVICE_INFO_TIMEOUT_MS = 5000;
     const READ_BUFFER_LIMIT = 1 << 20;
 
@@ -430,6 +441,79 @@
             if (error?.code === "UVSTUDIO_SERIAL_SESSION_CHANGED" || !port) throw error;
             return false;
         }
+    }
+
+    // ---- External-flash erase / program / CRC (0x073A..0x073F) -------------
+    // Used by the font writer. The firmware refuses 0x010000 (calibration) and
+    // any unaligned erase; lengths above PY25Q16_RAW_CHUNK_SIZE are rejected.
+
+    function flashAddress(address) {
+        return `0x${address.toString(16).toUpperCase()}`;
+    }
+
+    async function eraseExternalFlashSector(address, timestamp) {
+        const msg = createMessage(MSG_ERASE_FLASH, 8);
+        const view = new DataView(msg.buffer);
+        view.setUint32(4, address, true);
+        view.setUint32(8, timestamp, true);
+
+        const response = await exchangeExternalFlashMessage(
+            msg, MSG_ERASE_FLASH_RESP, address, FLASH_OP_TIMEOUT_MS
+        );
+        if (!response || response.data.length < 5 || response.data[4] !== 0) {
+            throw new Error(`Erase failed at ${flashAddress(address)}`);
+        }
+    }
+
+    async function writeExternalFlashChunk(address, data, timestamp) {
+        const length = data.length;
+        if (length === 0 || length > FLASH_CHUNK || length % 2 !== 0) {
+            throw new Error(`Invalid write length ${length} at ${flashAddress(address)}`);
+        }
+
+        const msg = createMessage(MSG_WRITE_FLASH, 10 + length);
+        const view = new DataView(msg.buffer);
+        view.setUint32(4, address, true);
+        view.setUint16(8, length, true);
+        view.setUint32(10, timestamp, true);
+        msg.set(data, 14);
+
+        const response = await exchangeExternalFlashMessage(
+            msg, MSG_WRITE_FLASH_RESP, address, FLASH_OP_TIMEOUT_MS
+        );
+        if (!response || response.data.length < 7) {
+            throw new Error(`Write failed at ${flashAddress(address)}`);
+        }
+        const reply = new DataView(
+            response.data.buffer, response.data.byteOffset, response.data.byteLength);
+        if (reply.getUint16(4, true) !== length || response.data[6] !== 0) {
+            throw new Error(`Write failed at ${flashAddress(address)}`);
+        }
+    }
+
+    async function readExternalFlashCrc32(address, length, timestamp) {
+        if (length === 0 || length > FLASH_SECTOR) {
+            throw new Error(`Invalid CRC length ${length} at ${flashAddress(address)}`);
+        }
+
+        const msg = createMessage(MSG_CRC_FLASH, 12);
+        const view = new DataView(msg.buffer);
+        view.setUint32(4, address, true);
+        view.setUint32(8, length, true);
+        view.setUint32(12, timestamp, true);
+
+        const response = await exchangeExternalFlashMessage(
+            msg, MSG_CRC_FLASH_RESP, address, FLASH_OP_TIMEOUT_MS
+        );
+        if (!response || response.data.length < 13) {
+            throw new Error(`CRC failed at ${flashAddress(address)}`);
+        }
+        const reply = new DataView(
+            response.data.buffer, response.data.byteOffset, response.data.byteLength);
+        if (reply.getUint32(4, true) !== length || response.data[12] !== 0) {
+            throw new Error(`CRC failed at ${flashAddress(address)}`);
+        }
+        return reply.getUint32(8, true) >>> 0;
     }
 
     // ---- The LBJ zone walk -------------------------------------------------
@@ -1028,6 +1112,14 @@
         MSG_DEV_INFO_RESP,
         MSG_READ_FLASH,
         MSG_READ_FLASH_RESP,
+        MSG_ERASE_FLASH,
+        MSG_ERASE_FLASH_RESP,
+        MSG_WRITE_FLASH,
+        MSG_WRITE_FLASH_RESP,
+        MSG_CRC_FLASH,
+        MSG_CRC_FLASH_RESP,
+        FLASH_SECTOR,
+        FLASH_CHUNK,
         MSG_REBOOT,
         MSG_READ_EEPROM,
         MSG_READ_EEPROM_RESP,
@@ -1070,6 +1162,9 @@
         requestDeviceInfo,
         hasExternalFlashSupport,
         readExternalFlashChunk,
+        eraseExternalFlashSector,
+        writeExternalFlashChunk,
+        readExternalFlashCrc32,
         readLog,
         calibrationOffset,
         readCalibration,

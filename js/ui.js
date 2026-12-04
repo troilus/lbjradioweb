@@ -9,8 +9,8 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.22";
-    const ROUTES = ["guide", "calibration", "flash", "slots", "apps", "channels", "lbj-log", "k5tdcs"];
+    const VERSION = "0.23";
+    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs"];
 
     const serial = window.LBJSerial;
     const controller = window.UVStudioSerial;
@@ -37,6 +37,8 @@
         "restore-calibration": "studio_operation_restore_calibration",
         "flash-firmware": "studio_operation_flash_firmware",
         "flash-k5-firmware": "studio_operation_flash_k5_firmware",
+        "load-font": "studio_operation_load_font",
+        "write-font": "studio_operation_write_font",
         "slots-refresh": "studio_operation_slots_refresh",
         "slots-write": "studio_operation_slots_write",
         "slots-erase": "studio_operation_slots_erase",
@@ -54,6 +56,7 @@
         "lbj-log": "lbjPageNote",
         "calibration": "infoBoxDump",
         "flash": "flashPageNote",
+        "font": "fontPageNote",
         "slots": "slotsPageNote",
         "apps": "appsPageNote",
         "channels": "channelPageNote",
