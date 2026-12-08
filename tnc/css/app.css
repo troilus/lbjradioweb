@@ -356,6 +356,15 @@ tbody tr.flash { animation: flash-row 0.55s ease-in-out 2; }
   background: var(--bg);
 }
 .detail-title { flex: 1; font-size: 14px; }
+.show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
 .btn.mini { height: 26px; padding: 0 9px; font-size: 12px; }
 .detail-cols {
   flex: 1;
@@ -402,6 +411,13 @@ tbody tr.flash { animation: flash-row 0.55s ease-in-out 2; }
   user-select: none;
 }
 .map-overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
+.map-track {
+  fill: none;
+  stroke-width: 2;
+  stroke-opacity: 0.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .map-train { cursor: pointer; }
 .map-train-dot {
   stroke: #fff;

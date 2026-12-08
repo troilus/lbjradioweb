@@ -1,5 +1,5 @@
-/* Train/route lookups over the local timetable table in data/.  No network,
- * no DOM, no line geometry: the map draws each reported fix directly. */
+/* Train/route lookups over the timetable table.  No network fetch here, no
+ * DOM, no line geometry: the map draws the reported fixes directly. */
 (function (global) {
   'use strict';
 
@@ -28,27 +28,38 @@
     return { lat, lon };
   }
 
-  /* One marker per train number, at its newest reported fix.  Older fixes
-   * are deliberately not drawn: no arrows, no line joining them. */
-  function latestFixes(entries) {
+  /* Every reported fix survives, grouped by train and ordered by time.  The
+   * history table may merge two reports of one train, but the map uses the
+   * raw store so each position is still drawn.  Only the newest fix carries
+   * the visible label; older ones are drawn as small faded dots. */
+  function fixTracks(entries) {
     const byNo = new Map();
     for (const e of (entries || [])) {
       const p = position(e);
       if (!p) continue;
       const no = String(e.trainNo || '--');
       const time = e.time || 0;
-      const old = byNo.get(no);
-      if (old && old.time > time) continue;
-      byNo.set(no, {
-        no, time, lat: p.lat, lon: p.lon, e,
-        pts: [{ lat: p.lat, lon: p.lon, time, e }],
+      if (!byNo.has(no)) byNo.set(no, []);
+      byNo.get(no).push({
+        no, lat: p.lat, lon: p.lon, time, e, latest: false,
       });
     }
-    const out = Array.from(byNo.values());
-    for (const t of out) {
-      t.last = { lat: t.lat, lon: t.lon, time: t.time, e: t.e };
+    const out = [];
+    for (const [no, fixes] of byNo) {
+      fixes.sort((a, b) => a.time - b.time);
+      const uniq = [];
+      for (const f of fixes) {
+        const last = uniq[uniq.length - 1];
+        if (last && last.time === f.time &&
+            Math.abs(last.lat - f.lat) < 1e-7 &&
+            Math.abs(last.lon - f.lon) < 1e-7) continue;
+        uniq.push(f);
+      }
+      if (!uniq.length) continue;
+      uniq[uniq.length - 1].latest = true;
+      out.push({ no, fixes: uniq, latest: uniq[uniq.length - 1] });
     }
-    out.sort((a, b) => b.time - a.time);
+    out.sort((a, b) => b.latest.time - a.latest.time);
     return out;
   }
 
@@ -115,7 +126,7 @@
   }
 
   const api = {
-    ready, routeData, metaData, stName, lnName, position, latestFixes,
+    ready, routeData, metaData, stName, lnName, position, fixTracks,
     trainCandidates, trainInfo, fmtMin,
   };
   global.RailGeo = api;

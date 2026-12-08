@@ -32,6 +32,7 @@
     tab: 'lbj',
     pos: null,
     detail: { open: false, entry: null, kind: null, selected: null },
+    showAll: false,
     mapCtrl: null,
     mapData: null,
     lastVer: '',
@@ -565,7 +566,7 @@
     renderDebug();
     if (state.detail.open && state.detail.kind === 'lbj' &&
         state.mapCtrl && globalThis.RailGeo && RailGeo.ready()) {
-      state.mapCtrl.setData(RailGeo.latestFixes(state.lbjStore.entries), state.pos);
+      state.mapCtrl.setData(mapTracks(), state.pos);
     }
   }
 
@@ -793,6 +794,18 @@
   function onMapSelect(no) {
     state.detail.selected = String(no);
     renderRouteColumn(no);
+    if (!state.showAll && state.mapCtrl && state.detail.open &&
+        state.detail.kind === 'lbj') {
+      state.mapCtrl.setData(mapTracks(), state.pos);
+    }
+  }
+
+  /* By default the map shows only the train whose row was clicked.  The
+   * checkbox in the detail header opts into all reported trains. */
+  function mapTracks() {
+    const all = globalThis.RailGeo ? RailGeo.fixTracks(state.lbjStore.raw) : [];
+    if (state.showAll) return all;
+    return all.filter((t) => t.no === String(state.detail.selected || ''));
   }
 
   function openDetail(e, kind) {
@@ -819,7 +832,7 @@
     ensureMapData().then(() => {
       if (!state.detail.open || state.detail.kind !== 'lbj') return;
       if (state.mapCtrl) {
-        state.mapCtrl.setData(RailGeo.latestFixes(state.lbjStore.entries), state.pos);
+        state.mapCtrl.setData(mapTracks(), state.pos);
         state.mapCtrl.show(true);
       }
     }).catch(() => {
@@ -1290,6 +1303,16 @@
       onSelect: onMapSelect,
     });
   }
+  const showAll = $('show-all');
+  if (showAll) {
+    showAll.checked = state.showAll;
+    showAll.addEventListener('change', (ev) => {
+      state.showAll = !!ev.target.checked;
+      if (state.detail.open && state.mapCtrl && state.detail.kind === 'lbj') {
+        state.mapCtrl.setData(mapTracks(), state.pos);
+      }
+    });
+  }
   if ($('btn-detail-close')) {
     $('btn-detail-close').addEventListener('click', closeDetail);
   }
@@ -1314,6 +1337,7 @@
     render, renderTables, scheduleTables, connect, disconnect,
     sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
-    openDetail, closeDetail, renderRouteColumn, onMapSelect, ensureMapData,
+    openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
+    ensureMapData,
   };
 })();

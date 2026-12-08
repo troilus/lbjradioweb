@@ -1,7 +1,8 @@
-/* Lightweight slippy map for the detail dialog.  Tiles are keyless Amap
- * raster tiles; the received fixes are drawn as plain dots in an SVG overlay
- * above them (no arrows, no connecting line).  If the tiles cannot be fetched
- * the same dots are drawn on a plain projected map instead. */
+/* Lightweight slippy map for the detail panel.  Tiles are keyless Amap
+ * raster tiles; each train's reported fixes are drawn as dots in time order
+ * and joined by a thin straight line (no route geometry, no arrows).  The
+ * newest fix gets the visible label.  If the tiles cannot be fetched the same
+ * dots and lines are drawn on a plain projected map instead. */
 (function (global) {
   'use strict';
 
@@ -84,7 +85,7 @@
   }
 
   function labelFor(track) {
-    const e = track.e || track.last && track.last.e;
+    const e = track.latest && track.latest.e;
     if (!e) return esc(track.no);
     return esc(track.no) + ' ' + esc(e.speed || '--') + 'km/h ' + fmtHM(e.time);
   }
@@ -132,7 +133,9 @@
 
     function fit() {
       const pts = [];
-      for (const t of ctrl.tracks) pts.push([t.lat, t.lon]);
+      for (const t of ctrl.tracks) {
+        for (const f of t.fixes) pts.push([f.lat, f.lon]);
+      }
       if (ctrl.user) pts.push([ctrl.user.lat, ctrl.user.lon]);
       if (!pts.length) {
         ctrl.z = 11;
@@ -205,17 +208,30 @@
       if (overlay.setAttribute) overlay.setAttribute('viewBox', '0 0 ' + w + ' ' + h);
       let s = '';
       for (const t of ctrl.tracks) {
-        const q = project(t.lat, t.lon);
-        if (q.x < -80 || q.y < -40 || q.x > w + 80 || q.y > h + 40) continue;
         const no = String(t.no || '');
         const color = (/^\d+$/.test(no) && Number(no) % 2 === 1)
           ? '#16a34a' : '#2563eb';
-        s += '<g class="map-train" data-no="' + esc(no) + '">' +
-          '<circle class="map-train-dot" cx="' + q.x.toFixed(1) +
-          '" cy="' + q.y.toFixed(1) + '" r="7" fill="' + color + '"/>' +
-          '<text x="' + q.x.toFixed(1) + '" y="' + (q.y - 13).toFixed(1) +
-          '" text-anchor="middle" fill="' + color + '">' + labelFor(t) +
-          '</text></g>';
+        const pts = (t.fixes || []).map((f) => project(f.lat, f.lon));
+        if (!pts.length) continue;
+        if (pts.length > 1) {
+          s += '<polyline class="map-track" stroke="' + color + '" points="' +
+            pts.map((q) => q.x.toFixed(1) + ',' + q.y.toFixed(1)).join(' ') +
+            '"/>';
+        }
+        for (let i = 0; i < pts.length; i++) {
+          const q = pts[i];
+          if (q.x < -80 || q.y < -40 || q.x > w + 80 || q.y > h + 40) continue;
+          const old = !t.fixes[i].latest;
+          s += '<g class="map-train" data-no="' + esc(no) + '">' +
+            '<circle class="map-train-dot' + (old ? ' old' : '') + '" cx="' +
+            q.x.toFixed(1) + '" cy="' + q.y.toFixed(1) + '" r="' +
+            (old ? 4 : 7) + '" fill="' + color + '"' +
+            (old ? ' fill-opacity="0.55"' : '') + '/>' +
+            (old ? '' : '<text x="' + q.x.toFixed(1) + '" y="' +
+              (q.y - 13).toFixed(1) + '" text-anchor="middle" fill="' +
+              color + '">' + labelFor(t) + '</text>') +
+            '</g>';
+        }
       }
       if (ctrl.user) {
         const q = project(ctrl.user.lat, ctrl.user.lon);
@@ -235,7 +251,7 @@
       renderOverlay();
       if (opts.status) {
         opts.status.textContent = ctrl.tileMode
-          ? '瓦片 z' + ctrl.z : '简易线路图';
+          ? '瓦片 z' + ctrl.z : '投影视图';
       }
     }
 
@@ -251,7 +267,8 @@
     function setData(tracks, user) {
       const next = tracks || [];
       const sig = JSON.stringify([
-        next.map((t) => [t.no, t.time, t.lat, t.lon]),
+        next.map((t) => [t.no, (t.fixes || []).map((f) =>
+          [f.lat, f.lon, f.time])]),
         user && [user.lat, user.lon],
       ]);
       if (sig === ctrl.sig) return;       /* the 5 Hz poll has no new fixes */
