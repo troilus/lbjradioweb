@@ -22,8 +22,15 @@
 
   function position(e) {
     if (!e) return null;
-    const lat = Number(e.latDeg), lon = Number(e.lonDeg);
+    /* dmsToDeg() returns null when a coordinate field is corrupt.  Number(null)
+     * is 0, which used to put a half-valid fix on the equator. */
+    const rawLat = e.latDeg, rawLon = e.lonDeg;
+    if (rawLat == null || rawLon == null || rawLat === '' || rawLon === '') {
+      return null;
+    }
+    const lat = Number(rawLat), lon = Number(rawLon);
     if (!isFinite(lat) || !isFinite(lon)) return null;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
     if (Math.abs(lat) < 0.01 && Math.abs(lon) < 0.01) return null;
     return { lat, lon };
   }
@@ -63,20 +70,18 @@
     return out;
   }
 
-  /* The LBJ train field is often bare digits ("503"), while the timetable
-   * keys carry a series letter ("G503", "C503", ...). */
+  /* Match the train key as written: an optional series prefix plus the exact
+   * number.  Never invent a letter in front of a bare number - "00886" is a
+   * freight train, not G886.  Only leading zeros may be dropped, and only
+   * while keeping the same prefix (or none). */
   function trainCandidates(no) {
     const raw = String(no == null ? '' : no).trim().toUpperCase();
     if (!raw) return [];
     const out = [raw];
-    const digits = raw.replace(/[^0-9]/g, '');
-    if (digits) {
-      for (const p of ['G', 'D', 'C', 'Z', 'T', 'K', 'S', 'V', 'L']) out.push(p + digits);
-      const short = digits.replace(/^0+/, '') || digits;
-      if (short !== digits) {
-        out.push(short);
-        for (const p of ['G', 'D', 'C', 'Z', 'T', 'K']) out.push(p + short);
-      }
+    const m = /^([A-Z]*)(\d+)$/.exec(raw);
+    if (m) {
+      const short = m[2].replace(/^0+/, '');
+      if (short && short !== m[2]) out.push(m[1] + short);
     }
     return out.filter((v, i) => v && out.indexOf(v) === i);
   }

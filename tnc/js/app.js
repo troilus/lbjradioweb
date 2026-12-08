@@ -202,6 +202,23 @@
     return String(m.trainNo).padStart(7, '0');
   }
 
+  /* The timetable key is the printed series prefix + number.  A bare number
+   * stays bare: 00886 must not be looked up as G886.  TDCS carries the prefix
+   * in the class field, LBJ in the decoded pref field. */
+  function trainKeyOf(e, kind) {
+    if (!e) return '';
+    let prefix = '';
+    if (kind === 'tdcs') {
+      prefix = clsText(e.cls).replace(/[^A-Za-z]/g, '').trim();
+    } else {
+      prefix = String(e.pref || '').replace(/[^A-Za-z]/g, '').trim();
+    }
+    const rawNo = String(e.trainNo == null ? '' : e.trainNo).trim().toUpperCase();
+    const digits = rawNo.replace(/[^0-9]/g, '');
+    const inNo = (/^[A-Z]*/.exec(rawNo) || [''])[0];
+    return ((inNo || prefix) + digits).toUpperCase();
+  }
+
   function tdcsLoco(m) {
     const name = RailLbj.modelName(m.locoType);
     return (name !== '--' ? name : m.locoType) + ' ' + m.locoNo;
@@ -813,7 +830,7 @@
     state.detail.open = true;
     state.detail.entry = e;
     state.detail.kind = kind;
-    state.detail.selected = String(e.trainNo || '');
+    state.detail.selected = trainKeyOf(e, kind);
     const title = kind === 'lbj'
       ? `${e.trainNo || '--'} ${e.dir || ''} ${lbjType(e)}`
       : `${tdcsTrain(e)} ${tdcsType(e) || ''}`;
@@ -1338,6 +1355,6 @@
     sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
     openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
-    ensureMapData,
+    trainKeyOf, ensureMapData,
   };
 })();
