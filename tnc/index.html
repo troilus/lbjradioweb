@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAIL TNC</title>
+<link rel="stylesheet" href="css/app.css?v=8">
+<meta http-equiv="cache-control" content="no-store">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">RAIL TNC</div>
+  <span class="chip mono" id="chip-clock">--:--:--</span>
+  <div class="status">
+    <span class="chip" id="chip-usb">NO USB</span>
+    <span class="chip" id="chip-mode">LBJ</span>
+    <span class="chip" id="chip-rssi">-- dBm</span>
+    <canvas id="rssi-chart" class="rssi-chart" width="128" height="28"
+            title="RSSI"></canvas>
+  </div>
+  <div class="actions">
+    <button id="btn-connect" class="btn primary">连接 USB</button>
+    <button id="btn-disconnect" class="btn" disabled>断开</button>
+  </div>
+</header>
+
+<main>
+  <section class="toolbar">
+    <div class="tabs">
+      <button class="tab active" data-tab="lbj">LBJ</button>
+      <button class="tab" data-tab="tdcs">TDCS</button>
+      <button class="tab" data-tab="raw">原始 / 调试</button>
+    </div>
+    <span id="conn-note" class="note">双击本页即可用，浏览器要桌面版 Chrome / Edge。</span>
+    <div class="pos-control">
+      <button id="btn-geo" class="btn">定位</button>
+    </div>
+  </section>
+
+  <section id="panel-lbj" class="panel">
+    <div class="table-wrap">
+      <table id="lbj-table">
+        <thead>
+          <tr>
+            <th>时间</th><th>类型</th><th>车次</th><th>方向</th><th>速度</th>
+            <th>公里标</th><th>车型</th><th>车号</th><th>线路</th>
+            <th id="lbj-th-dist" hidden>距离</th><th>地址</th>
+            <th>BCH</th><th>RSSI</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="lbj-detail" class="detail hint">点一行查看详情、地图和线路</div>
+  </section>
+
+  <section id="panel-tdcs" class="panel hidden">
+    <div class="table-wrap">
+      <table id="tdcs-table">
+        <thead>
+          <tr>
+            <th>时间</th><th>类型</th><th>车次种类</th><th>车次</th><th>信号</th><th>信号种类</th>
+            <th>本补</th><th>机车类型</th><th>机车扩展</th>
+            <th>机车号</th><th>公里标</th><th>速度</th><th>总重</th><th>计长</th>
+            <th>辆数</th><th>车站号</th><th>车站扩展</th><th>区段号</th>
+            <th>实际交路</th><th>司机号</th><th>司机扩展</th>
+            <th>CRC</th><th>RSSI</th><th>原始帧</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div id="tdcs-detail" class="detail hint">点一行查看详情</div>
+  </section>
+
+  <section id="panel-raw" class="panel hidden">
+    <div class="raw-grid">
+      <div>
+        <h3>LBJ 原始页</h3>
+        <div id="lbj-raw" class="raw-list"></div>
+      </div>
+      <div>
+        <h3>TDCS 原始页</h3>
+        <div id="tdcs-raw" class="raw-list"></div>
+      </div>
+      <div class="raw-debug">
+        <h3>调试</h3>
+        <pre id="debug"></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="detail-panel" class="detail-panel hidden">
+    <header class="detail-head">
+      <strong id="detail-title" class="detail-title">详情</strong>
+      <button id="btn-detail-close" class="btn mini">收起</button>
+    </header>
+    <div class="detail-cols">
+      <section class="dcol dcol-detail">
+        <div id="detail-fields" class="detail"></div>
+      </section>
+      <section class="dcol dcol-map">
+        <div class="map-head">
+          <button id="map-zoom-in" class="btn mini" title="放大">+</button>
+          <button id="map-zoom-out" class="btn mini" title="缩小">−</button>
+          <button id="map-fit" class="btn mini">复位</button>
+          <span id="map-status" class="chip mono"></span>
+        </div>
+        <div id="map-view" class="map-view">
+          <div id="map-tiles" class="map-tiles"></div>
+          <svg id="map-overlay" class="map-overlay" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="map-note">圆点 = 该车次最新位置；点圆点在右侧看车次信息</div>
+      </section>
+      <section class="dcol dcol-route">
+        <div id="detail-route" class="detail"></div>
+      </section>
+    </div>
+  </section>
+</main>
+
+<script src="js/lbj_models.js?v=8"></script>
+<script src="js/protocol.js?v=8"></script>
+<script src="js/vcp.js?v=8"></script>
+<script src="js/geo_route.js?v=8"></script>
+<script src="js/map.js?v=8"></script>
+<script src="js/train_type.js?v=8"></script>
+<script src="js/lbj.js?v=8"></script>
+<script src="js/tdcs.js?v=8"></script>
+<script src="js/app.js?v=8"></script>
+</body>
+</html>

@@ -1,0 +1,1319 @@
+/* RAIL TNC web page: Web Serial transport, status, tables and exports. */
+(function () {
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    port: null,
+    reader: null,
+    connected: false,
+    parser: null,
+    vcp: null,                      /* 0x0740 poll parser (resident firmware) */
+    report: false,                  /* true: firmware pushes decoded pages  */
+    legacy: null,                   /* bit-pipe parser while probing        */
+    pollHandle: null,
+    handshake: null,
+    handshakeTimer: null,
+    reports: 0,
+    drops: 0,
+    lastRssi: -128,
+    lastModeByte: 2,
+    lastReport: null,
+    lastReportMs: 0,
+    lastSeq: null,
+    lastMode: null,
+    wantMode: null,                 /* mode the user asked for, unconfirmed */
+    modeTries: 0,
+    lastFrame: null,
+    frames: 0,
+    gaps: 0,
+    overflows: 0,
+    tab: 'lbj',
+    pos: null,
+    detail: { open: false, entry: null, kind: null, selected: null },
+    mapCtrl: null,
+    mapData: null,
+    lastVer: '',
+    tablesDeferred: false,
+    rssiHistory: [],
+    lastNewLbj: 0,
+    lastNewTdcs: 0,
+    lbjStore: new RailLbj.LbjStore(),
+    tdcsStore: new RailTdcs.TdcsStore(),
+  };
+  state.lbj = new RailLbj.LbjDecoder(state.lbjStore);
+  state.tdcs = new RailTdcs.TdcsDecoder(state.tdcsStore);
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const p = JSON.parse(localStorage.getItem('railtnc-pos') || 'null');
+      if (p && isFinite(p.lat) && isFinite(p.lon)) {
+        state.pos = { lat: Number(p.lat), lon: Number(p.lon) };
+      }
+    }
+  } catch (e) { /* no stored position */ }
+
+  /* ---- localStorage: the decoded entries survive a page refresh ---- */
+  /* v2: v1 only saved the LBJ field list and silently dropped every TDCS
+   * field except trainNo/speed/route, so an old store renders as NaN. */
+  const STORE_KEY = 'railtnc-store-v2';
+  const WAVE_KEEP = 20;          /* waveform kept for the newest entries  */
+  const ENTRY_KEEP = 200;
+  let saveTimer = null;
+
+  function packWave(w) {
+    if (!w || !w.bits) return null;
+    return {
+      t0: w.t0, len: w.len, sync: w.sync,
+      b: w.bits.map((bits) => RailProtocol.bitsToHex(bits)),
+    };
+  }
+
+  function unpackWave(w) {
+    if (!w || !w.b) return null;
+    return {
+      t0: w.t0, len: w.len, sync: w.sync,
+      bits: w.b.map((h) => RailProtocol.hexToBits(h, w.len)),
+    };
+  }
+
+  function packEntry(e, withWave) {
+    /* Keep every decoded field, LBJ or TDCS.  A fixed key list silently lost
+     * new fields whenever either decoder grew. */
+    const o = {};
+    for (const k of Object.keys(e)) {
+      if (k === 'wave' || k === 'raw') continue;
+      const v = e[k];
+      if (v === undefined || typeof v === 'function') continue;
+      o[k] = v;
+    }
+    if (withWave && e.wave) o.wave = packWave(e.wave);
+    return o;
+  }
+
+  function packStore(s) {
+    /* LBJ entries are pushed (oldest first), TDCS unshifts (newest first);
+     * sort by time so both keep the newest ENTRY_KEEP and the waveform of the
+     * newest WAVE_KEEP.  raw is newest-first in both stores. */
+    const ents = s.entries.slice()
+      .sort((a, b) => (a.time || 0) - (b.time || 0))
+      .slice(-ENTRY_KEEP);
+    const eFrom = Math.max(0, ents.length - WAVE_KEEP);
+    const raws = s.raw.slice(0, ENTRY_KEEP);
+    return {
+      nextId: s.nextId,
+      entries: ents.map((e, i) => packEntry(e, i >= eFrom)),
+      raw: raws.map((e, i) => packEntry(e, i < WAVE_KEEP)),
+    };
+  }
+
+  function restoreStore(s, d) {
+    if (!d) return;
+    const items = (arr) => (arr || []).map((o) => {
+      const e = {};
+      for (const k of Object.keys(o)) {
+        if (k === 'wave') continue;
+        e[k] = o[k];
+      }
+      e.raw = [];
+      e.wave = unpackWave(o.wave);
+      return e;
+    });
+    s.entries = items(d.entries);
+    s.raw = items(d.raw);
+    s.nextId = d.nextId || (s.entries.length + 1);
+    s.version = (s.version || 0) + 1;
+  }
+
+  function writeState() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({
+        v: 2,
+        lbj: packStore(state.lbjStore),
+        tdcs: packStore(state.tdcsStore),
+      }));
+    } catch (e) { /* quota or file:// */ }
+  }
+
+  function saveState() {
+    if (typeof localStorage === 'undefined' || saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      writeState();
+    }, 800);
+  }
+
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('beforeunload', writeState);
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const d = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (d && d.v === 2) {
+        restoreStore(state.lbjStore, d.lbj);
+        restoreStore(state.tdcsStore, d.tdcs);
+      }
+    }
+  } catch (e) { /* corrupt store: start empty */ }
+
+  /* Restored entries are not "new": only a page that arrives after this load
+   * flashes. */
+  state.lastNewLbj = state.lbjStore.entries.reduce(
+    (m, e) => Math.max(m, e.id || 0), 0);
+  state.lastNewTdcs = state.tdcsStore.entries.reduce(
+    (m, e) => Math.max(m, e.id || 0), 0);
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[c]));
+  }
+
+  function fmtTime(ms) {
+    if (!ms) return '--';
+    return new Date(ms).toLocaleTimeString('zh-CN', { hour12: false });
+  }
+
+  function verdict(e) {
+    if (e.err) return '<span class="bad">!</span>';
+    if (e.cor) return '<span class="warn">*</span>';
+    return '<span class="ok">ok</span>';
+  }
+
+  function fmtKm(m) {
+    if (!m.kmValid) return '----';
+    const km = Math.floor(m.kmAbs / 1000);
+    const rem = m.kmAbs % 1000;
+    return (m.kmNeg ? '-' : '') + 'K' + km + '+' +
+           String(rem).padStart(3, '0') + (m.kmInc ? '^' : 'v');
+  }
+
+  function clsText(cls) {
+    const s = cls.map((c) => (c >= 0x20 && c < 0x7F) ?
+      String.fromCharCode(c) : '.').join('').trim();
+    return s || '--';
+  }
+
+  function tdcsTrain(m) {
+    return String(m.trainNo).padStart(7, '0');
+  }
+
+  function tdcsLoco(m) {
+    const name = RailLbj.modelName(m.locoType);
+    return (name !== '--' ? name : m.locoType) + ' ' + m.locoNo;
+  }
+
+  function tdcsLocoType(e) {
+    const name = RailLbj.modelName(e.locoType);
+    return (name !== '--' ? name : e.locoType) + ' (' + e.locoType + ')';
+  }
+
+  function lbjType(e) {
+    if (typeof RailTrainType === 'undefined') return '';
+    return RailTrainType.trainType(e.pref || e.trainNo,
+                                   parseInt(e.trainKey, 10));
+  }
+
+  function tdcsType(e) {
+    if (typeof RailTrainType === 'undefined') return '';
+    return RailTrainType.trainType(clsText(e.cls), e.trainNo);
+  }
+
+  function pageKind(e) {
+    return e.merged ? '合并' : e.det ? '详情' : '短块';
+  }
+
+  function rawHex(raw) {
+    if (!raw) return '';
+    return raw.map((b) => b.toString(16).padStart(2, '0')).join(' ');
+  }
+
+  function fmtDateTime(ms) {
+    if (!ms) return '--';
+    return new Date(ms).toLocaleString('zh-CN', { hour12: false });
+  }
+
+  function fmtT(tMs) {
+    if (tMs == null) return '--';
+    return (tMs / 1000).toFixed(1) + ' s';
+  }
+
+  function distanceKm(lat1, lon1, lat2, lon2) {
+    const R = 6371.0088;
+    const rad = Math.PI / 180;
+    const dLat = (lat2 - lat1) * rad;
+    const dLon = (lon2 - lon1) * rad;
+    const a = Math.sin(dLat / 2) ** 2 +
+      Math.cos(lat1 * rad) * Math.cos(lat2 * rad) *
+      Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+  }
+
+  function lbjDistance(e) {
+    if (!state.pos || e.latDeg == null || e.lonDeg == null) return null;
+    return distanceKm(state.pos.lat, state.pos.lon, e.latDeg, e.lonDeg);
+  }
+
+  function fmtDist(km) {
+    if (km == null) return '--';
+    if (km >= 1000) return '>999 km';
+    return km.toFixed(1) + ' km';
+  }
+
+  function setPos(lat, lon) {
+    state.pos = { lat, lon };
+    try {
+      localStorage.setItem('railtnc-pos', JSON.stringify(state.pos));
+    } catch (e) { /* file:// may refuse */ }
+    const btn = $('btn-geo');
+    if (btn) {
+      btn.textContent = '已定位';
+      btn.classList.add('ok');
+    }
+    note('接收点已设置');
+    scheduleTables();
+  }
+
+  function clearPos() {
+    state.pos = null;
+    try {
+      localStorage.removeItem('railtnc-pos');
+    } catch (e) { /* ignore */ }
+    const btn = $('btn-geo');
+    if (btn) {
+      btn.textContent = '定位';
+      btn.classList.remove('ok');
+    }
+    note('接收点已清除');
+    scheduleTables();
+  }
+
+  function note(msg) {
+    $('conn-note').textContent = msg || '';
+  }
+
+  function onFrame(f) {
+    state.frames++;
+    state.lastFrame = f;
+
+    /* v3: a block stream, not a burst.  `gap` (mode change, host reconnect, a
+     * timed-out write) and a mode change are the only reasons to reset the
+     * framers; a v2 start flag means the same thing.  A seq jump is a frame
+     * the CRC rejected - also a hole. */
+    if (f.start || f.gap || f.mode !== state.lastMode) {
+      state.lbj.reset();
+      state.tdcs.reset();
+      state.lastSeq = f.seq;
+      if (f.gap || f.start) state.gaps++;
+    } else if (state.lastSeq !== null &&
+               f.seq !== ((state.lastSeq + 1) & 0xFF)) {
+      state.gaps++;
+      state.lbj.reset();
+      state.tdcs.reset();
+    }
+    state.lastMode = f.mode;
+    state.lastSeq = f.seq;
+
+    if (f.ovf) {
+      state.overflows++;
+      state.lbj.reset();
+      state.tdcs.reset();
+    }
+
+    /* The radio is the source of truth for the mode; the chip only turns
+     * solid when a block that says so arrives (see modeConfirmed()). */
+    if (state.wantMode !== null && f.mode === state.wantMode)
+      modeConfirmed();
+
+    const t = f.tMs >>> 0;
+    if (f.mode === 0) {
+      if (state.lbj.pending.size && state.lbj.lastMsgMs &&
+          ((t - state.lbj.lastMsgMs) >>> 0) > 500) {
+        state.lbj.commitPending();
+      }
+    } else if (state.tdcs.framers.some((fr) => fr.state && fr.bits > 800)) {
+      /* A framer that synced on noise (or lost the carrier) never sees the
+       * stream stop, so a wall-clock flush would cut the next real frame: the
+       * blocks keep coming at 9.4 Hz.  The bit count is the only safe rule -
+       * drop a framer that has been in state for 800 bits without completing
+       * (the resident's TDCS_STALL_TICKS). */
+      state.tdcs.stall();
+    }
+
+    if (f.mode === 0) state.lbj.push(f.bits, f.soft, f);
+    else state.tdcs.push(f.bits, f.soft, f);
+
+    if (f.end) {
+      if (f.mode === 0) state.lbj.end();
+      else state.tdcs.end();
+    }
+
+    const ver = (state.lbjStore.version || 0) + ':' +
+                (state.tdcsStore.version || 0);
+    if (ver !== state.lastVer) {
+      state.lastVer = ver;
+      scheduleTables();
+      saveState();
+    }
+
+    updateStatus(f);
+    scheduleRender();
+  }
+
+  /* ---- resident-firmware monitor (0x0740 poll) -------------------------
+   * The radio decodes (PA4 sampler, BCH, CRC, popup); each finished page is
+   * handed over as raw data: an LBJ page's address/func/BCD text or a TDCS
+   * 45-byte frame.  The page parses it exactly like the popup does, so the
+   * two can be compared row by row. */
+  function onVcpMessage(msgType, data) {
+    if (msgType === RailVcp.MSG_DEV_INFO_RESP) {
+      if (state.handshake) {
+        const done = state.handshake;
+        state.handshake = null;
+        if (state.handshakeTimer) {
+          clearTimeout(state.handshakeTimer);
+          state.handshakeTimer = null;
+        }
+        done(true);
+      }
+      return;
+    }
+    if (msgType !== RailVcp.MSG_MONITOR_RESP) return;
+
+    const st = RailVcp.status(data);
+    state.lastRssi = st.rssi;
+    state.lastModeByte = st.mode;
+    if (st.drops) state.drops += st.drops;
+
+    const usb = $('chip-usb');
+    if (usb) {
+      usb.textContent = 'USB';
+      usb.classList.add('ok');
+    }
+    const chip = $('chip-mode');
+    if (chip) {
+      chip.textContent = st.mode === 0 ? 'LBJ'
+        : st.mode === 1 ? 'TDCS' : '其它';
+      chip.classList.remove('pending');
+    }
+    const rssi = $('chip-rssi');
+    if (rssi) rssi.textContent = st.rssi + ' dBm';
+    state.rssiHistory.push({ rssi: st.rssi, mode: st.mode === 1 ? 1 : 0 });
+    if (state.rssiHistory.length > 120) state.rssiHistory.shift();
+    scheduleRender();
+
+    for (const r of RailVcp.records(data, st.len)) onReport(r);
+  }
+
+  function onReport(r) {
+    state.reports++;
+    state.lastReport = r;
+    state.lastReportMs = Date.now();
+
+    if (r.type === 'lbj') {
+      state.lbjStore.upsert({
+        addr: r.addr, func: r.func, bcd: r.bcd, len: r.len,
+        err: 0, cor: 0, time: Date.now(), rssi: state.lastRssi,
+        tMs: 0, wave: null,
+      });
+    } else if (r.type === 'tdcs') {
+      const m = RailTdcs.parse(r.frame);
+      if (m && !RailProtocol.blockedTrain(m.trainNo)) {
+        m.time = Date.now();
+        m.rssi = state.lastRssi;
+        m.tMs = 0;
+        m.wave = null;
+        state.tdcsStore.upsert(m);
+        state.tdcs.counters.frames++;
+      }
+    }
+
+    const ver = (state.lbjStore.version || 0) + ':' +
+                (state.tdcsStore.version || 0);
+    if (ver !== state.lastVer) {
+      state.lastVer = ver;
+      scheduleTables();
+      saveState();
+    }
+  }
+
+  function updateStatus(f) {
+    const usb = $('chip-usb');
+    usb.textContent = f.host ? 'USB' : 'NO USB';
+    usb.classList.toggle('ok', !!f.host);
+    const want = state.wantMode;
+    const shown = want === null ? f.mode : want;
+    $('chip-mode').textContent = want === null
+      ? (f.mode ? 'TDCS' : 'LBJ')
+      : ((want ? 'TDCS' : 'LBJ') + '…');
+    $('chip-mode').classList.toggle('pending', want !== null);
+    $('chip-rssi').textContent = f.rssi + ' dBm';
+    state.rssiHistory.push({ rssi: f.rssi, mode: f.mode });
+    if (state.rssiHistory.length > 120) state.rssiHistory.shift();
+    const bl = $('btn-lbj');
+    const bt = $('btn-tdcs');
+    if (bl) bl.classList.toggle('primary', shown === 0);
+    if (bt) bt.classList.toggle('primary', shown === 1);
+  }
+
+  function css(name, fallback) {
+    try {
+      const v = getComputedStyle(document.documentElement)
+        .getPropertyValue(name).trim();
+      return v || fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function drawRssi() {
+    const cv = $('rssi-chart');
+    if (!cv || !cv.getContext) return;
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    const w = cv.width;
+    const h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    const hist = state.rssiHistory;
+    if (!hist.length) return;
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const p of hist) {
+      if (p.rssi < lo) lo = p.rssi;
+      if (p.rssi > hi) hi = p.rssi;
+    }
+    lo -= 2;
+    hi += 2;
+    if (hi - lo < 10) {
+      const mid = (hi + lo) / 2;
+      lo = mid - 5;
+      hi = mid + 5;
+    }
+    lo = Math.max(-130, lo);
+    hi = Math.min(-20, hi);
+    const x = (i) => (i * (w - 1)) / Math.max(1, hist.length - 1);
+    const y = (v) => h - 1 - ((v - lo) * (h - 2)) / (hi - lo);
+    ctx.strokeStyle = css('--border', '#e5e7eb');
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, h - 0.5);
+    ctx.lineTo(w, h - 0.5);
+    ctx.stroke();
+    ctx.lineWidth = 1.5;
+    for (let i = 1; i < hist.length; i++) {
+      ctx.strokeStyle = hist[i].mode
+        ? css('--success', '#10b981')
+        : css('--accent', '#3b82f6');
+      ctx.beginPath();
+      ctx.moveTo(x(i - 1), y(hist[i - 1].rssi));
+      ctx.lineTo(x(i), y(hist[i].rssi));
+      ctx.stroke();
+    }
+  }
+
+  let renderPending = false;
+  function scheduleRender() {
+    if (renderPending) return;
+    renderPending = true;
+    requestAnimationFrame(() => {
+      renderPending = false;
+      drawRssi();
+    });
+  }
+
+  let tablesPending = false;
+
+  function selectionInside() {
+    if (typeof window === 'undefined' || !window.getSelection) return false;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+    const node = sel.anchorNode;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!(el && el.closest &&
+      el.closest('#lbj-table, #tdcs-table, #lbj-raw, #tdcs-raw, ' +
+                 '#lbj-detail, #tdcs-detail, #detail-fields, #detail-route, #debug'));
+  }
+
+  function scheduleTables() {
+    if (tablesPending) return;
+    tablesPending = true;
+    requestAnimationFrame(() => {
+      tablesPending = false;
+      if (selectionInside()) {
+        state.tablesDeferred = true;
+        note('有新数据，清除选择后刷新');
+        return;
+      }
+      state.tablesDeferred = false;
+      note(state.connected ? '已连接，等待电台数据...' : '');
+      renderTables();
+    });
+  }
+
+  function render() {
+    renderTables();
+    drawRssi();
+  }
+
+  function renderTables() {
+    renderLbj();
+    renderTdcs();
+    renderRaw();
+    renderDebug();
+    if (state.detail.open && state.detail.kind === 'lbj' &&
+        state.mapCtrl && globalThis.RailGeo && RailGeo.ready()) {
+      state.mapCtrl.setData(RailGeo.latestFixes(state.lbjStore.entries), state.pos);
+    }
+  }
+
+  function renderLbj() {
+    const tb = document.querySelector('#lbj-table tbody');
+    tb.textContent = '';
+    const showDist = !!state.pos;
+    const th = $('lbj-th-dist');
+    if (th) th.hidden = !showDist;
+    const rows = state.lbjStore.entries.slice().sort((a, b) => b.time - a.time);
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="' + (showDist ? 13 : 12) +
+        '" class="empty">等待 LBJ 数据...</td></tr>';
+      return;
+    }
+    let newest = state.lastNewLbj;
+    for (const e of rows) {
+      const tr = document.createElement('tr');
+      if (e.id > state.lastNewLbj) tr.className = 'flash';
+      if (e.id > newest) newest = e.id;
+      tr.innerHTML =
+        `<td>${fmtTime(e.time)}</td>` +
+        `<td>${esc(lbjType(e))}</td>` +
+        `<td class="num">${esc(e.trainNo || '--')}</td>` +
+        `<td>${esc(e.dir || '--')}</td>` +
+        `<td class="num">${esc(e.speed || '-')}</td>` +
+        `<td class="num">${esc(e.km || '-')}</td>` +
+        `<td>${esc(e.model || '--')}${e.modelCode == null ? '' : ' (' + e.modelCode + ')'}</td>` +
+        `<td class="num">${esc(e.reg || '--')}</td>` +
+        `<td>${esc(e.route || '--')}</td>` +
+        (showDist ? `<td class="num">${fmtDist(lbjDistance(e))}</td>` : '') +
+        `<td class="num">${e.addr}</td>` +
+        `<td>${verdict(e)}</td>` +
+        `<td class="num">${e.rssi} dBm</td>`;
+      tr.addEventListener('click', () => showLbjDetail(e));
+      tb.appendChild(tr);
+    }
+    state.lastNewLbj = newest;
+  }
+
+  function lbjFieldsHtml(e) {
+    return `<h3>${esc(e.trainNo || '--')} ${esc(e.dir || '')} ${esc(lbjType(e))}</h3>` +
+      '<dl>' +
+      `<dt>类型</dt><dd>${esc(lbjType(e) || '--')}</dd>` +
+      `<dt>页</dt><dd>${pageKind(e)}</dd>` +
+      `<dt>地址</dt><dd>${e.addr} · func ${e.func} · ${verdict(e)}</dd>` +
+      `<dt>速度</dt><dd>${esc(e.speed || '-')} km/h</dd>` +
+      `<dt>公里标</dt><dd>${esc(e.km || '-')}</dd>` +
+      `<dt>车型</dt><dd>${esc(e.model || '--')} (${e.modelCode == null ? '--' : e.modelCode})</dd>` +
+      `<dt>车号</dt><dd>${esc(e.reg || '--')}</dd>` +
+      `<dt>线路</dt><dd>${esc(e.route || '--')}</dd>` +
+      `<dt>坐标</dt><dd>${esc(e.lon || '--')} ${esc(e.lat || '--')}</dd>` +
+      `<dt>距离</dt><dd>${fmtDist(lbjDistance(e))}</dd>` +
+      `<dt>RSSI</dt><dd>${e.rssi} dBm</dd>` +
+      `<dt>原始 BCD</dt><dd class="mono">${esc(e.bcd || '')}</dd>` +
+      `<dt>时间</dt><dd>${fmtDateTime(e.time)}</dd>` +
+      `<dt>T+</dt><dd>${fmtT(e.tMs)}</dd>` +
+      '</dl>';
+  }
+
+  function showLbjDetail(e) {
+    openDetail(e, 'lbj');
+  }
+
+  function renderTdcs() {
+    const tb = document.querySelector('#tdcs-table tbody');
+    tb.textContent = '';
+    const rows = state.tdcsStore.entries.slice().sort((a, b) => b.time - a.time);
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="24" class="empty">等待 TDCS 数据...</td></tr>';
+      return;
+    }
+    let newest = state.lastNewTdcs;
+    for (const e of rows) {
+      const tr = document.createElement('tr');
+      if (e.id > state.lastNewTdcs) tr.className = 'flash';
+      if (e.id > newest) newest = e.id;
+      tr.innerHTML =
+        `<td>${fmtTime(e.time)}</td>` +
+        `<td>${esc(tdcsType(e))}</td>` +
+        `<td>${esc(clsText(e.cls))}</td>` +
+        `<td class="num">${tdcsTrain(e)}</td>` +
+        `<td>${esc(RailTdcs.sigName(e.sig))}</td>` +
+        `<td>${esc(RailTdcs.sigTypeName(e.sigType))}</td>` +
+        `<td>${esc(RailTdcs.crewName(e.crew))}</td>` +
+        `<td>${esc(tdcsLocoType(e))}</td>` +
+        `<td class="num">${e.locoExt}</td>` +
+        `<td class="num">${e.locoNo}</td>` +
+        `<td class="num">${esc(fmtKm(e))}</td>` +
+        `<td class="num">${e.speed} km/h</td>` +
+        `<td class="num">${e.weight} t</td>` +
+        `<td class="num">${(e.length10 / 10).toFixed(1)}</td>` +
+        `<td class="num">${e.cars}</td>` +
+        `<td class="num">${e.station}</td>` +
+        `<td class="num">${e.stationExt}</td>` +
+        `<td class="num">${e.section}</td>` +
+        `<td class="num">${e.route}</td>` +
+        `<td class="num">${e.driver}</td>` +
+        `<td class="num">${e.driverExt}</td>` +
+        `<td>${e.crcOk ? '<span class="ok">ok</span>' : '<span class="bad">bad</span>'}</td>` +
+        `<td class="num">${e.rssi} dBm</td>` +
+        `<td class="mono">${rawHex(e.raw)}</td>`;
+      tr.addEventListener('click', () => showTdcsDetail(e));
+      tb.appendChild(tr);
+    }
+    state.lastNewTdcs = newest;
+  }
+
+  function tdcsFieldsHtml(e) {
+    return `<h3>${tdcsTrain(e)} ${esc(tdcsType(e) || '--')} ${esc(RailTdcs.sigName(e.sig))}</h3>` +
+      '<dl>' +
+      `<dt>类型</dt><dd>${esc(tdcsType(e) || '--')}</dd>` +
+      `<dt>车次</dt><dd>${tdcsTrain(e)}</dd>` +
+      `<dt>信号</dt><dd>${esc(RailTdcs.sigName(e.sig))} / ${esc(RailTdcs.sigTypeName(e.sigType))}</dd>` +
+      `<dt>本补</dt><dd>${esc(RailTdcs.crewName(e.crew))}</dd>` +
+      `<dt>车次种类</dt><dd>${esc(clsText(e.cls))}</dd>` +
+      `<dt>机车</dt><dd>${esc(tdcsLocoType(e))} / ${e.locoNo} / ext ${e.locoExt}</dd>` +
+      `<dt>公里标</dt><dd>${esc(fmtKm(e))}</dd>` +
+      `<dt>速度</dt><dd>${e.speed} km/h</dd>` +
+      `<dt>总重</dt><dd>${e.weight} t</dd>` +
+      `<dt>计长</dt><dd>${(e.length10 / 10).toFixed(1)}</dd>` +
+      `<dt>辆数</dt><dd>${e.cars}</dd>` +
+      `<dt>车站号</dt><dd>${e.station} / ext ${e.stationExt}</dd>` +
+      `<dt>区段号</dt><dd>${e.section}</dd>` +
+      `<dt>实际交路</dt><dd>${e.route}</dd>` +
+      `<dt>司机号</dt><dd>${e.driver} / ext ${e.driverExt}</dd>` +
+      `<dt>状态</dt><dd>${e.test ? 'TEST' : 'ok'} / CRC ${e.crcOk ? 'ok' : 'bad'}</dd>` +
+      `<dt>RSSI</dt><dd>${e.rssi} dBm</dd>` +
+      `<dt>原始帧</dt><dd class="mono">${rawHex(e.raw)}</dd>` +
+      `<dt>时间</dt><dd>${fmtDateTime(e.time)}</dd>` +
+      `<dt>T+</dt><dd>${fmtT(e.tMs)}</dd>` +
+      '</dl>';
+  }
+
+  function showTdcsDetail(e) {
+    openDetail(e, 'tdcs');
+  }
+
+  /* ---- three-column detail dialog ------------------------------------- */
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = resolve;
+      s.onerror = () => reject(new Error('数据加载失败'));
+      const head = document.head || document.documentElement || document.body;
+      if (head && head.appendChild) head.appendChild(s);
+      else resolve();
+    });
+  }
+
+  function ensureMapData() {
+    if (state.mapData) return state.mapData;
+    state.mapData = (async () => {
+      if (globalThis.RailGeo && RailGeo.ready()) return;
+      await loadScript('https://cr.xanyi.eu.org/routes.js');
+      try { await loadScript('https://cr.xanyi.eu.org/meta.js'); }
+      catch (e) { /* the route table alone is enough */ }
+    })().catch((e) => {
+      state.mapData = null;
+      throw e;
+    });
+    return state.mapData;
+  }
+
+  function parseKm(s) {
+    const m = /K(\d+)\+(\d+)/.exec(String(s == null ? '' : s));
+    return m ? Number(m[1]) * 1000 + Number(m[2]) : null;
+  }
+
+  function renderRouteColumn(no) {
+    const e = state.detail.entry;
+    const key = String(no || state.detail.selected ||
+                        (e && e.trainNo) || '');
+    const info = globalThis.RailGeo ? RailGeo.trainInfo(key) : null;
+    let html;
+    if (!info) {
+      html = `<h3 class="route-head">${esc(key || '--')}</h3>` +
+        '<div class="route-sub">未找到经由，只显示收到的信息</div>' +
+        '<dl>' +
+        `<dt>类型</dt><dd>${esc(lbjType(e) || '--')}</dd>` +
+        `<dt>线路</dt><dd>${esc((e && e.route) || '--')}</dd>` +
+        `<dt>公里标</dt><dd>${esc((e && e.km) || '--')}</dd>` +
+        `<dt>速度</dt><dd>${esc((e && e.speed) || '--')} km/h</dd>` +
+        `<dt>时间</dt><dd>${fmtDateTime(e && e.time)}</dd>` +
+        '</dl>';
+    } else {
+      const km = parseKm(e && e.km);
+      let here = -1;
+      if (km != null) {
+        let best = Infinity;
+        info.stations.forEach((s, i) => {
+          const d = Math.abs((s.km || 0) - km);
+          if (d < best) { best = d; here = i; }
+        });
+        if (best > 50000) here = -1;
+      }
+      let rows = '';
+      info.stations.forEach((s, i) => {
+        rows += `<tr class="${i === here ? 'here' : ''}">` +
+          `<td class="num">${i + 1}</td>` +
+          `<td>${esc(s.name || '--')}</td>` +
+          `<td class="mono">${RailGeo.fmtMin(s.arr)} / ${RailGeo.fmtMin(s.dep)}</td>` +
+          `<td class="num">${s.km}</td>` +
+          `<td>${esc(String(s.line).split('/')[0])}</td></tr>`;
+      });
+      const meta = info.meta || [];
+      const chips = [];
+      if (meta[0]) chips.push('车型 ' + esc(meta[0]));
+      if (meta[3]) chips.push('担当 ' + esc(meta[3]));
+      if (info.variants > 1) chips.push(info.variants + ' 个运行区段');
+      html = `<h3 class="route-head">${esc(info.no)} · ` +
+        `${esc(info.from || '--')} → ${esc(info.to || '--')}</h3>` +
+        `<div class="route-sub">${info.km} km · ${info.stations.length} 站` +
+        `${chips.length ? '<br>' + chips.map((c) =>
+          '<span class="chip route-line">' + c + '</span>').join('') : ''}</div>` +
+        '<table class="route-table"><thead><tr>' +
+        '<th>#</th><th>站</th><th>到 / 发</th><th>km</th><th>线路</th>' +
+        '</tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+    $('detail-route').innerHTML = html;
+  }
+
+  function onMapSelect(no) {
+    state.detail.selected = String(no);
+    renderRouteColumn(no);
+  }
+
+  function openDetail(e, kind) {
+    if (!e) return;
+    state.detail.open = true;
+    state.detail.entry = e;
+    state.detail.kind = kind;
+    state.detail.selected = String(e.trainNo || '');
+    const title = kind === 'lbj'
+      ? `${e.trainNo || '--'} ${e.dir || ''} ${lbjType(e)}`
+      : `${tdcsTrain(e)} ${tdcsType(e) || ''}`;
+    $('detail-title').textContent = title.trim();
+    $('detail-fields').innerHTML = kind === 'lbj'
+      ? lbjFieldsHtml(e) : tdcsFieldsHtml(e);
+    $('detail-panel').classList.remove('hidden');
+    renderRouteColumn();
+
+    if (kind !== 'lbj') {
+      if (state.mapCtrl) state.mapCtrl.show(false);
+      $('map-status').textContent = '该记录无经纬度';
+      return;
+    }
+    $('map-status').textContent = '数据加载中…';
+    ensureMapData().then(() => {
+      if (!state.detail.open || state.detail.kind !== 'lbj') return;
+      if (state.mapCtrl) {
+        state.mapCtrl.setData(RailGeo.latestFixes(state.lbjStore.entries), state.pos);
+        state.mapCtrl.show(true);
+      }
+    }).catch(() => {
+      if (state.detail.open) $('map-status').textContent = '数据加载失败';
+    });
+  }
+
+  function closeDetail() {
+    state.detail.open = false;
+    state.detail.entry = null;
+    $('detail-panel').classList.add('hidden');
+    if (state.mapCtrl) state.mapCtrl.show(false);
+  }
+
+  function renderRaw() {
+    renderLbjRaw();
+    renderTdcsRaw();
+  }
+
+  /* Three slicer traces over the page's window: per pixel column the min/max
+   * bit level is filled, so a toggle shows as a band.  The red line is the
+   * POCSAG sync (LBJ) or the TDCS sync at the window start. */
+  function drawWave(cv, wave) {
+    const ctx = cv.getContext && cv.getContext('2d');
+    if (!ctx || !wave || !wave.bits || !wave.len) return;
+    const w = cv.width;
+    const h = cv.height;
+    const n = wave.len;
+    ctx.clearRect(0, 0, w, h);
+    const bandH = Math.floor(h / 3);
+    const colors = [css('--accent', '#3b82f6'), css('--text', '#111827'),
+                    css('--success', '#10b981')];
+    for (let s = 0; s < 3; s++) {
+      const bits = wave.bits[s];
+      if (!bits) continue;
+      const base = s * bandH + bandH - 2;
+      ctx.fillStyle = colors[s];
+      for (let x = 0; x < w; x++) {
+        const i0 = Math.floor((x * n) / w);
+        const i1 = Math.max(i0 + 1, Math.floor(((x + 1) * n) / w));
+        let lo = 1;
+        let hi = 0;
+        for (let i = i0; i < i1 && i < n; i++) {
+          const v = bits[i] ? 1 : 0;
+          if (v < lo) lo = v;
+          if (v > hi) hi = v;
+        }
+        const yTop = base - 1 - hi * (bandH - 3);
+        const yBot = base - 1 - lo * (bandH - 3);
+        ctx.fillRect(x, yTop, 1, Math.max(1, yBot - yTop + 1));
+      }
+    }
+    if (wave.sync != null && wave.sync >= 0) {
+      const x = Math.floor((wave.sync * w) / n);
+      ctx.strokeStyle = css('--danger', '#ef4444');
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+      ctx.stroke();
+    }
+  }
+
+  function paintWaves(box, rows) {
+    if (!box.querySelectorAll) return;
+    const cvs = box.querySelectorAll('canvas.wave');
+    for (let k = 0; k < cvs.length; k++) {
+      const cv = cvs[k];
+      const idx = cv.dataset && cv.dataset.i != null ? Number(cv.dataset.i) : k;
+      const e = rows[idx];
+      if (e && e.wave) drawWave(cv, e.wave);
+    }
+  }
+
+  function waveHtml(e, i) {
+    if (!e.wave || !e.wave.len) return '';
+    return `<canvas class="wave" width="200" height="36" data-i="${i}"></canvas>` +
+      `<div class="wave-note">三路 slicer 位流 · 同步线 · ` +
+      `${(e.wave.len / 1200).toFixed(1)} s</div>`;
+  }
+
+  function renderLbjRaw() {
+    const box = $('lbj-raw');
+    const rows = state.lbjStore.raw.slice(0, 80);
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">暂无 LBJ 原始页</div>';
+      return;
+    }
+    box.innerHTML = rows.map((e, i) =>
+      `<div class="raw-item">` +
+      `<div class="raw-head">` +
+      `<span class="mono">${fmtDateTime(e.time)}</span>` +
+      `<span class="mono">T+${fmtT(e.tMs)}</span>` +
+      `<span>${esc(lbjType(e) || '--')}</span>` +
+      `<span class="mono">${esc(e.trainNo || '--')} ${esc(e.dir || '')}</span>` +
+      `</div>` +
+      `<div class="raw-fields">` +
+      `<span>速度 ${esc(e.speed || '-')}</span>` +
+      `<span>公里标 ${esc(e.km || '-')}</span>` +
+      `<span>车型 ${esc(e.model || '--')}(${e.modelCode == null ? '--' : e.modelCode})</span>` +
+      `<span>车号 ${esc(e.reg || '--')}</span>` +
+      `<span>线路 ${esc(e.route || '--')}</span>` +
+      `<span>经度 ${esc(e.lon || '--')}</span>` +
+      `<span>纬度 ${esc(e.lat || '--')}</span>` +
+      `<span>距离 ${fmtDist(lbjDistance(e))}</span>` +
+      `<span>地址 ${e.addr} func ${e.func} ${pageKind(e)}</span>` +
+      `<span>BCH ${verdict(e)}</span>` +
+      `<span>RSSI ${e.rssi} dBm</span>` +
+      `</div>` +
+      `<div class="mono raw-code">${esc(e.bcd || '')}</div>` +
+      waveHtml(e, i) +
+      `</div>`).join('');
+    paintWaves(box, rows);
+  }
+
+  function renderTdcsRaw() {
+    const box = $('tdcs-raw');
+    const rows = state.tdcsStore.raw.slice(0, 80);
+    if (!rows.length) {
+      box.innerHTML = '<div class="empty">暂无 TDCS 原始帧</div>';
+      return;
+    }
+    box.innerHTML = rows.map((e, i) =>
+      `<div class="raw-item">` +
+      `<div class="raw-head">` +
+      `<span class="mono">${fmtDateTime(e.time)}</span>` +
+      `<span class="mono">T+${fmtT(e.tMs)}</span>` +
+      `<span>${esc(tdcsType(e) || '--')}</span>` +
+      `<span class="mono">${tdcsTrain(e)}</span>` +
+      `</div>` +
+      `<div class="raw-fields">` +
+      `<span>信号 ${esc(RailTdcs.sigName(e.sig))}/${esc(RailTdcs.sigTypeName(e.sigType))}</span>` +
+      `<span>本补 ${esc(RailTdcs.crewName(e.crew))}</span>` +
+      `<span>车次种类 ${esc(clsText(e.cls))}</span>` +
+      `<span>机车 ${esc(tdcsLocoType(e))} ${e.locoNo} ext ${e.locoExt}</span>` +
+      `<span>公里标 ${esc(fmtKm(e))}</span>` +
+      `<span>速度 ${e.speed} km/h</span>` +
+      `<span>总重 ${e.weight} t</span>` +
+      `<span>计长 ${(e.length10 / 10).toFixed(1)}</span>` +
+      `<span>辆数 ${e.cars}</span>` +
+      `<span>车站 ${e.station}/${e.stationExt}</span>` +
+      `<span>区段 ${e.section}</span>` +
+      `<span>交路 ${e.route}</span>` +
+      `<span>司机 ${e.driver}/${e.driverExt}</span>` +
+      `<span>状态 ${e.test ? 'TEST' : 'ok'} CRC ${e.crcOk ? 'ok' : 'bad'}</span>` +
+      `<span>RSSI ${e.rssi} dBm</span>` +
+      `</div>` +
+      `<div class="mono raw-code">${rawHex(e.raw)}</div>` +
+      waveHtml(e, i) +
+      `</div>`).join('');
+    paintWaves(box, rows);
+  }
+
+  function renderDebug() {
+    const f = state.lastFrame;
+    const soft = (f && f.soft && f.soft[0]) ? 'soft' : 'hard';
+    let lines;
+    if (state.report) {
+      const r = state.lastReport;
+      lines = [
+        '固件推送模式：电台解码 → 0x0740 轮询（页面只解析）',
+        `reports ${state.reports}  ring drops ${state.drops}  ` +
+          `vcp dropped ${state.vcp ? state.vcp.dropped : 0} bytes`,
+        `LBJ pages ${state.lbj.counters.pages}  ` +
+          `TDCS frames ${state.tdcs.counters.frames}`,
+        r ? `last: ${r.type} ` + (r.type === 'lbj'
+          ? `${r.addr} func ${r.func} [${r.bcd}]`
+          : `${r.frame.length} B frame`) : 'no report yet',
+        `channel ${state.lastModeByte === 0 ? 'LBJ'
+          : state.lastModeByte === 1 ? 'TDCS' : '其它'}  ` +
+          `rssi ${state.lastRssi} dBm`,
+      ];
+    } else {
+      lines = [
+        `frames ${state.frames}  gaps ${state.gaps}  overflows ${state.overflows}`,
+        `parser dropped ${state.parser ? state.parser.dropped : 0} bytes`,
+        `LBJ pages ${state.lbj.counters.pages}  msgs ${state.lbj.counters.messages}  fixed ${state.lbj.counters.fixed}  bad ${state.lbj.counters.bad}`,
+        `TDCS frames ${state.tdcs.counters.frames}`,
+        f ? `last: v${f.version} seq ${f.seq} mode ${f.mode ? 'TDCS' : 'LBJ'} ` +
+            `nbits ${f.nbits.join('/')} ${soft} rssi ${f.rssi} drops ${f.drops}` +
+            `${f.gap ? ' GAP' : ''}${f.start ? ' START' : ''}` +
+            `${f.ovf ? ' OVF' : ''}${f.end ? ' END' : ''}` : 'no frame',
+      ];
+    }
+    $('debug').textContent = lines.join('\n');
+  }
+
+  function updateControls() {
+    const on = state.connected;
+    for (const id of ['btn-lbj', 'btn-tdcs']) {
+      const el = $(id);
+      if (el) el.disabled = !on;
+    }
+  }
+
+  async function sendCommand(cmd, arg) {
+    if (!state.port || !state.port.writable) return;
+    const w = state.port.writable.getWriter();
+    try {
+      await w.write(new Uint8Array([0x52, 0x54, cmd, arg]));
+    } finally {
+      w.releaseLock();
+    }
+  }
+
+  /* ---- mode request, acknowledged by the radio ----
+   * Clicking a mode only states a wish: the chip shows "TDCS…" until a data
+   * block that says mode=TDCS actually arrives, and the command is repeated
+   * every 500 ms (four tries) because the radio's command reader polls in its
+   * 100 ms housekeeping slot.  Without this the page used to show the new mode
+   * even when the radio never heard the command. */
+  let modeTimer = null;
+
+  function modeConfirmed() {
+    if (modeTimer) {
+      clearTimeout(modeTimer);
+      modeTimer = null;
+    }
+    if (state.wantMode !== null) note('电台已切换到 ' + (state.wantMode ? 'TDCS' : 'LBJ'));
+    state.wantMode = null;
+    state.modeTries = 0;
+    /* onFrame() calls updateStatus() with this same block right after, so the
+     * chip turns solid there without a second RSSI sample. */
+  }
+
+  function modeSend() {
+    if (state.wantMode === null) return;
+    state.modeTries++;
+    sendCommand(1, state.wantMode);
+    if (state.modeTries >= 4) {
+      note('电台没有确认切换，请检查 USB 连接');
+      state.wantMode = null;
+      state.modeTries = 0;
+      if (state.lastFrame) updateStatus(state.lastFrame);
+      return;
+    }
+    modeTimer = setTimeout(modeSend, 500);
+    if (modeTimer && modeTimer.unref) modeTimer.unref();
+  }
+
+  function requestMode(m) {
+    if (!state.connected) {
+      note('先连接 USB');
+      return;
+    }
+    state.wantMode = m;
+    state.modeTries = 0;
+    if (modeTimer) clearTimeout(modeTimer);
+    modeTimer = null;
+    if (state.lastFrame) updateStatus(state.lastFrame);
+    modeSend();
+  }
+
+  async function sendBytes(bytes) {
+    if (!state.port || !state.port.writable) return;
+    const w = state.port.writable.getWriter();
+    try {
+      await w.write(bytes);
+    } finally {
+      w.releaseLock();
+    }
+  }
+
+  function stopPolling() {
+    if (state.pollHandle) {
+      clearInterval(state.pollHandle);
+      state.pollHandle = null;
+    }
+  }
+
+  function startPolling() {
+    stopPolling();
+    const timer = setInterval(() => { poll(); }, 200);
+    if (timer && timer.unref) timer.unref();
+    state.pollHandle = timer;
+  }
+
+  /* One outstanding poll at a time; the events stay queued in the radio until
+   * a reply is read, so a missed reply (the VCP reply path drops one when the
+   * IN endpoint is busy) costs latency, never a page. */
+  let pollBusy = false;
+  async function poll() {
+    if (!state.connected || !state.report || pollBusy) return;
+    pollBusy = true;
+    try {
+      await sendBytes(RailVcp.monitorPacket());
+    } catch (e) { /* next tick retries */ }
+    pollBusy = false;
+  }
+
+  function awaitDevInfo(timeoutMs) {
+    return new Promise((resolve) => {
+      state.handshake = resolve;
+      const timer = setTimeout(() => {
+        state.handshakeTimer = null;
+        const done = state.handshake;
+        state.handshake = null;
+        if (done) done(false);
+      }, timeoutMs);
+      if (timer && timer.unref) timer.unref();
+      state.handshakeTimer = timer;
+    });
+  }
+
+  async function connect() {
+    if (!('serial' in navigator)) {
+      note('这个浏览器不支持 Web Serial，请用桌面版 Chrome / Edge / Opera。');
+      return;
+    }
+    try {
+      const port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      if (typeof port.setSignals === 'function') {
+        try {
+          await port.setSignals({ dataTerminalReady: true, requestToSend: true });
+        } catch (e) { /* older Chrome */ }
+      }
+      state.port = port;
+      state.vcp = new RailVcp.Parser(onVcpMessage);
+      state.parser = new RailProtocol.Parser(onFrame);
+      state.legacy = null;
+      state.report = false;
+      state.reports = 0;
+      state.drops = 0;
+      state.lastSeq = null;
+      state.lastMode = null;
+      state.connected = true;
+      state.rssiHistory.length = 0;
+      $('btn-connect').disabled = true;
+      $('btn-disconnect').disabled = false;
+      updateControls();
+      note('正在识别电台…');
+
+      const reader = port.readable.getReader();
+      state.reader = reader;
+      const pump = (async () => {
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          /* Both parsers see the stream while the handshake decides: the
+           * resident firmware answers 0x0514, the RAIL TNC overlay app does
+           * not and keeps sending its own block stream. */
+          state.vcp.push(value);
+          if (state.legacy) state.legacy.push(value);
+        }
+      })();
+
+      const answered = awaitDevInfo(900);
+      try {
+        await sendBytes(RailVcp.devInfoPacket());
+      } catch (e) { /* no writer: the timeout falls back */ }
+
+      if (await answered) {
+        state.report = true;
+        state.legacy = null;
+        note('已连接：电台解码，页面接收');
+        startPolling();
+        poll();
+      } else {
+        state.report = false;
+        state.legacy = state.parser;
+        note('已连接（RAIL TNC bit pipe），等待电台数据...');
+      }
+
+      await pump;
+    } catch (e) {
+      note('连接失败：' + e.message);
+    } finally {
+      await disconnect();
+    }
+  }
+
+  async function disconnect() {
+    stopPolling();
+    if (state.handshakeTimer) {
+      clearTimeout(state.handshakeTimer);
+      state.handshakeTimer = null;
+    }
+    if (state.handshake) {
+      const done = state.handshake;
+      state.handshake = null;
+      done(false);
+    }
+    try {
+      if (state.reader) {
+        await state.reader.cancel();
+        state.reader.releaseLock();
+      }
+    } catch (e) { /* already closed */ }
+    try {
+      if (state.port) await state.port.close();
+    } catch (e) { /* already closed */ }
+    state.reader = null;
+    state.port = null;
+    state.connected = false;
+    state.report = false;
+    state.legacy = null;
+    state.vcp = null;
+    state.wantMode = null;
+    if (modeTimer) {
+      clearTimeout(modeTimer);
+      modeTimer = null;
+    }
+    const usb = $('chip-usb');
+    usb.textContent = 'NO USB';
+    usb.classList.remove('ok');
+    $('btn-connect').disabled = false;
+    $('btn-disconnect').disabled = true;
+    updateControls();
+    note('已断开');
+  }
+
+  function setTab(name) {
+    state.tab = name;
+    for (const b of document.querySelectorAll('.tab')) {
+      b.classList.toggle('active', b.dataset.tab === name);
+    }
+    for (const p of document.querySelectorAll('.panel')) {
+      p.classList.toggle('hidden', p.id !== 'panel-' + name);
+    }
+    if (name === 'raw' && state.detail.open) closeDetail();
+  }
+
+  $('btn-connect').addEventListener('click', connect);
+  $('btn-disconnect').addEventListener('click', disconnect);
+  const btnLbj = $('btn-lbj');
+  const btnTdcs = $('btn-tdcs');
+  if (btnLbj) btnLbj.addEventListener('click', () => { requestMode(0); });
+  if (btnTdcs) btnTdcs.addEventListener('click', () => { requestMode(1); });
+  $('btn-geo').addEventListener('click', () => {
+    if (!navigator.geolocation) {
+      note('浏览器不支持定位');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (p) => setPos(p.coords.latitude, p.coords.longitude),
+      (e) => note('定位失败：' + e.message),
+      { enableHighAccuracy: true, timeout: 10000 });
+  });
+  document.addEventListener('selectionchange', () => {
+    if (state.tablesDeferred && !selectionInside()) {
+      state.tablesDeferred = false;
+      note(state.connected ? '已连接，等待电台数据...' : '');
+      renderTables();
+    }
+  });
+  for (const b of document.querySelectorAll('.tab')) {
+    b.addEventListener('click', () => setTab(b.dataset.tab));
+  }
+
+  if (state.pos) {
+    const btn = $('btn-geo');
+    if (btn) {
+      btn.textContent = '已定位';
+      btn.classList.add('ok');
+    }
+  }
+
+  if (globalThis.RailMap && $('map-view')) {
+    state.mapCtrl = RailMap.create({
+      viewport: $('map-view'),
+      tiles: $('map-tiles'),
+      overlay: $('map-overlay'),
+      status: $('map-status'),
+      zoomIn: $('map-zoom-in'),
+      zoomOut: $('map-zoom-out'),
+      fitBtn: $('map-fit'),
+      onSelect: onMapSelect,
+    });
+  }
+  if ($('btn-detail-close')) {
+    $('btn-detail-close').addEventListener('click', closeDetail);
+  }
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && state.detail.open) closeDetail();
+  });
+
+  updateControls();
+  render();
+
+  function tickClock() {
+    const el = $('chip-clock');
+    if (el) el.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  }
+  tickClock();
+  const clockTimer = setInterval(tickClock, 1000);
+  if (clockTimer && clockTimer.unref) clockTimer.unref();
+
+  /* Exposed for the Node UI smoke test and for browser-side debugging. */
+  globalThis.RailTncApp = {
+    state, onFrame, onVcpMessage, onReport, poll, startPolling, awaitDevInfo,
+    render, renderTables, scheduleTables, connect, disconnect,
+    sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
+    selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
+    openDetail, closeDetail, renderRouteColumn, onMapSelect, ensureMapData,
+  };
+})();

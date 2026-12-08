@@ -18,6 +18,13 @@
 
 本站是 GitHub Pages（`lbj.xanyi.eu.org`），从 `main` 分支根目录发布。改动只有 commit + push 到 `main` 后才会在线上生效，通常 1–2 分钟重建；验证线上效果前先确认已推送。
 
+## RAIL TNC 页面
+
+`tnc/` 是 RAIL TNC 网页（`index.html` + `css/` + `js/`），由左侧栏最后一项 `/tnc` 打开；
+车次/线路数据不在本站维护，页面运行时从 `https://cr.xanyi.eu.org/routes.js` / `meta.js`
+用 `<script>` 读取，所以 `tnc/` 下没有 `data/` 目录。页面不提供 CSV/JSON 导出，时钟在
+顶栏最左侧。
+
 ## 固件归档
 
 `archive/` 下 K5/K6 V1 的 `k5lbj-*.bin` / `k5tdcs-*.bin` 一律发布 packed 镜像
