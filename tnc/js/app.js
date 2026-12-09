@@ -653,7 +653,7 @@
     tb.textContent = '';
     const rows = state.tdcsStore.entries.slice().sort((a, b) => b.time - a.time);
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="24" class="empty">等待 TDCS 数据...</td></tr>';
+      tb.innerHTML = '<tr><td colspan="22" class="empty">等待 TDCS 数据...</td></tr>';
       return;
     }
     let newest = state.lastNewTdcs;
@@ -683,9 +683,7 @@
         `<td class="num">${e.route}</td>` +
         `<td class="num">${e.driver}</td>` +
         `<td class="num">${e.driverExt}</td>` +
-        `<td>${e.crcOk ? '<span class="ok">ok</span>' : '<span class="bad">bad</span>'}</td>` +
-        `<td class="num">${e.rssi} dBm</td>` +
-        `<td class="mono">${rawHex(e.raw)}</td>`;
+        `<td class="num">${e.rssi} dBm</td>`;
       tr.addEventListener('click', () => showTdcsDetail(e));
       tb.appendChild(tr);
     }
