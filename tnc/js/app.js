@@ -36,6 +36,7 @@
     mapCtrl: null,
     mapData: null,
     lastVer: '',
+    fwVer: '',                      /* Version[] from the 0x0515 handshake   */
     tablesDeferred: false,
     rssiHistory: [],
     lastNewLbj: 0,
@@ -388,6 +389,20 @@
    * two can be compared row by row. */
   function onVcpMessage(msgType, data) {
     if (msgType === RailVcp.MSG_DEV_INFO_RESP) {
+      /* REPLY_0514_t body: Version[16] then flags/challenge.  Show it so a K10
+       * flash can be told apart from the K1 this page was first written for. */
+      let ver = '';
+      for (let i = 0; i < 16 && i < data.length; i++) {
+        const ch = data[i];
+        if (!ch) break;
+        ver += String.fromCharCode(ch);
+      }
+      state.fwVer = ver.trim();
+      const usb = $('chip-usb');
+      if (usb && state.link) {
+        usb.textContent = linkLabel() + (state.fwVer ? ' ' + state.fwVer : '');
+        usb.classList.add('ok');
+      }
       if (state.handshake) {
         const done = state.handshake;
         state.handshake = null;
@@ -1172,6 +1187,7 @@
   function beginSession(link) {
     state.link = link;
     state.encrypted = true;
+    state.fwVer = '';
     makeParsers();
     state.report = false;
     state.reports = 0;
@@ -1205,6 +1221,7 @@
     }
     state.connected = false;
     state.report = false;
+    state.fwVer = '';
     state.legacy = null;
     state.vcp = null;
     state.parser = null;
