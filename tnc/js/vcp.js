@@ -45,8 +45,13 @@
     return crc;
   }
 
-  /* Host -> radio.  msgLen is padded to even like every UV Studio command. */
-  function makePacket(msgType, data) {
+  /* The resident firmware obfuscates every frame with a fixed XOR key
+   * (`bIsEncrypted` is a compile-time true), but the vendor firmware's BLE
+   * channel is plain.  `encrypted === false` builds/decodes the same framing
+   * without the XOR, so a Bluetooth link can probe both without a firmware
+   * change. */
+  function makePacket(msgType, data, encrypted) {
+    const enc = encrypted !== false;
     const d = data || new Uint8Array(0);
     let msgLen = 4 + d.length;
     if (msgLen % 2) msgLen++;
@@ -66,27 +71,30 @@
     buf[4 + msgLen] = crc & 0xFF;
     buf[5 + msgLen] = (crc >> 8) & 0xFF;
 
-    for (let i = 0; i < msgLen + 2; i++) buf[4 + i] ^= OBFUS[i % 16];
+    for (let i = 0; i < msgLen + 2; i++) {
+      if (enc) buf[4 + i] ^= OBFUS[i % 16];
+    }
 
     buf[6 + msgLen] = 0xDC;
     buf[7 + msgLen] = 0xBA;
     return buf;
   }
 
-  function devInfoPacket() {
+  function devInfoPacket(encrypted) {
     const ts = Date.now() >>> 0;
     return makePacket(MSG_DEV_INFO, new Uint8Array([
       ts & 0xFF, (ts >> 8) & 0xFF, (ts >> 16) & 0xFF, (ts >> 24) & 0xFF,
-    ]));
+    ]), encrypted);
   }
 
-  function monitorPacket() {
-    return makePacket(MSG_MONITOR);
+  function monitorPacket(encrypted) {
+    return makePacket(MSG_MONITOR, null, encrypted);
   }
 
   class Parser {
-    constructor(onMessage) {
+    constructor(onMessage, options) {
       this.onMessage = onMessage;
+      this.encrypted = !options || options.encrypted !== false;
       this.buf = [];
       this.dropped = 0;
     }
@@ -128,7 +136,9 @@
         }
 
         const body = new Uint8Array(len);
-        for (let i = 0; i < len; i++) body[i] = b[4 + i] ^ OBFUS[i % 16];
+        for (let i = 0; i < len; i++) {
+          body[i] = b[4 + i] ^ (this.encrypted ? OBFUS[i % 16] : 0);
+        }
         const msgType = body[0] | (body[1] << 8);
         const data = body.slice(4);
         b.splice(0, end + 2);

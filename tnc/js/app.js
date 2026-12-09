@@ -1,13 +1,13 @@
-/* RAIL TNC web page: Web Serial transport, status, tables and exports. */
+/* RAIL TNC web page: Web Serial / Web Bluetooth transport, tables and map. */
 (function () {
   'use strict';
 
   const $ = (id) => document.getElementById(id);
 
   const state = {
-    port: null,
-    reader: null,
+    link: null,                     /* { kind: 'usb'|'ble', name, write, close } */
     connected: false,
+    encrypted: true,                /* XOR key: always on VCP, probed on BLE   */
     parser: null,
     vcp: null,                      /* 0x0740 poll parser (resident firmware) */
     report: false,                  /* true: firmware pushes decoded pages  */
@@ -408,7 +408,7 @@
 
     const usb = $('chip-usb');
     if (usb) {
-      usb.textContent = 'USB';
+      usb.textContent = linkLabel();
       usb.classList.add('ok');
     }
     const chip = $('chip-mode');
@@ -460,8 +460,8 @@
 
   function updateStatus(f) {
     const usb = $('chip-usb');
-    usb.textContent = f.host ? 'USB' : 'NO USB';
-    usb.classList.toggle('ok', !!f.host);
+    usb.textContent = state.link ? linkLabel() : 'NO LINK';
+    usb.classList.toggle('ok', !!state.link);
     const want = state.wantMode;
     const shown = want === null ? f.mode : want;
     $('chip-mode').textContent = want === null
@@ -1045,13 +1045,10 @@
   }
 
   async function sendCommand(cmd, arg) {
-    if (!state.port || !state.port.writable) return;
-    const w = state.port.writable.getWriter();
+    if (!state.link) return;
     try {
-      await w.write(new Uint8Array([0x52, 0x54, cmd, arg]));
-    } finally {
-      w.releaseLock();
-    }
+      await state.link.write(new Uint8Array([0x52, 0x54, cmd, arg]));
+    } catch (e) { /* the radio is gone; polling stops on disconnect */ }
   }
 
   /* ---- mode request, acknowledged by the radio ----
@@ -1079,7 +1076,7 @@
     state.modeTries++;
     sendCommand(1, state.wantMode);
     if (state.modeTries >= 4) {
-      note('电台没有确认切换，请检查 USB 连接');
+      note('电台没有确认切换，请检查连接');
       state.wantMode = null;
       state.modeTries = 0;
       if (state.lastFrame) updateStatus(state.lastFrame);
@@ -1091,7 +1088,7 @@
 
   function requestMode(m) {
     if (!state.connected) {
-      note('先连接 USB');
+      note('先连接电台');
       return;
     }
     state.wantMode = m;
@@ -1103,13 +1100,8 @@
   }
 
   async function sendBytes(bytes) {
-    if (!state.port || !state.port.writable) return;
-    const w = state.port.writable.getWriter();
-    try {
-      await w.write(bytes);
-    } finally {
-      w.releaseLock();
-    }
+    if (!state.link) return;
+    await state.link.write(bytes);
   }
 
   function stopPolling() {
@@ -1134,7 +1126,7 @@
     if (!state.connected || !state.report || pollBusy) return;
     pollBusy = true;
     try {
-      await sendBytes(RailVcp.monitorPacket());
+      await sendBytes(RailVcp.monitorPacket(state.encrypted));
     } catch (e) { /* next tick retries */ }
     pollBusy = false;
   }
@@ -1153,7 +1145,112 @@
     });
   }
 
+  function linkLabel() {
+    if (!state.link) return 'NO LINK';
+    return state.link.kind === 'ble' ? 'BLE' : 'USB';
+  }
+
+  function feed(bytes) {
+    /* Both parsers see the stream while the handshake decides: the resident
+     * firmware answers 0x0514, the RAIL TNC overlay app does not and keeps
+     * sending its own block stream. */
+    if (state.vcp) state.vcp.push(bytes);
+    if (state.legacy) state.legacy.push(bytes);
+  }
+
+  function makeParsers() {
+    state.vcp = new RailVcp.Parser(onVcpMessage, { encrypted: state.encrypted });
+    state.parser = new RailProtocol.Parser(onFrame);
+    state.legacy = null;
+  }
+
+  function setLinkButtons(on) {
+    $('btn-connect').disabled = on;
+    const ble = $('btn-ble');
+    if (ble) ble.disabled = on || !RailBle.supported();
+    $('btn-disconnect').disabled = !on;
+  }
+
+  function beginSession(link) {
+    state.link = link;
+    state.encrypted = true;
+    makeParsers();
+    state.report = false;
+    state.reports = 0;
+    state.drops = 0;
+    state.lastSeq = null;
+    state.lastMode = null;
+    state.connected = true;
+    state.rssiHistory.length = 0;
+    setLinkButtons(true);
+    updateControls();
+    note('正在识别电台…');
+  }
+
+  async function endSession(message) {
+    stopPolling();
+    if (state.handshakeTimer) {
+      clearTimeout(state.handshakeTimer);
+      state.handshakeTimer = null;
+    }
+    if (state.handshake) {
+      const done = state.handshake;
+      state.handshake = null;
+      done(false);
+    }
+    const link = state.link;
+    state.link = null;
+    if (link) {
+      try {
+        await link.close();
+      } catch (e) { /* already closed */ }
+    }
+    state.connected = false;
+    state.report = false;
+    state.legacy = null;
+    state.vcp = null;
+    state.parser = null;
+    state.wantMode = null;
+    if (modeTimer) {
+      clearTimeout(modeTimer);
+      modeTimer = null;
+    }
+    const chip = $('chip-usb');
+    if (chip) {
+      chip.textContent = 'NO LINK';
+      chip.classList.remove('ok');
+    }
+    setLinkButtons(false);
+    updateControls();
+    if (message) note(message);
+  }
+
+  /* Tell the resident firmware apart from the bit-pipe app.  The BLE attempt
+   * also tries an unencrypted frame, because the vendor firmware's Bluetooth
+   * channel is plain while our resident bridge uses the VCP XOR. */
+  async function handshake(timeoutMs, encrypted) {
+    state.encrypted = encrypted !== false;
+    state.vcp = new RailVcp.Parser(onVcpMessage, { encrypted: state.encrypted });
+    const answered = awaitDevInfo(timeoutMs || 900);
+    try {
+      await sendBytes(RailVcp.devInfoPacket(state.encrypted));
+    } catch (e) { /* no writer: the timeout falls back */ }
+
+    const ok = await answered;
+    if (ok) {
+      state.report = true;
+      state.legacy = null;
+      startPolling();
+      poll();
+    } else {
+      state.report = false;
+      state.legacy = state.parser;
+    }
+    return ok;
+  }
+
   async function connect() {
+    if (state.connected) return;
     if (!('serial' in navigator)) {
       note('这个浏览器不支持 Web Serial，请用桌面版 Chrome / Edge / Opera。');
       return;
@@ -1166,100 +1263,98 @@
           await port.setSignals({ dataTerminalReady: true, requestToSend: true });
         } catch (e) { /* older Chrome */ }
       }
-      state.port = port;
-      state.vcp = new RailVcp.Parser(onVcpMessage);
-      state.parser = new RailProtocol.Parser(onFrame);
-      state.legacy = null;
-      state.report = false;
-      state.reports = 0;
-      state.drops = 0;
-      state.lastSeq = null;
-      state.lastMode = null;
-      state.connected = true;
-      state.rssiHistory.length = 0;
-      $('btn-connect').disabled = true;
-      $('btn-disconnect').disabled = false;
-      updateControls();
-      note('正在识别电台…');
-
       const reader = port.readable.getReader();
-      state.reader = reader;
+      const link = {
+        kind: 'usb',
+        name: 'USB',
+        async write(bytes) {
+          if (!port.writable) throw new Error('USB 不可写');
+          const w = port.writable.getWriter();
+          try {
+            await w.write(bytes);
+          } finally {
+            w.releaseLock();
+          }
+        },
+        async close() {
+          try {
+            await reader.cancel();
+            reader.releaseLock();
+          } catch (e) { /* already closed */ }
+          try {
+            await port.close();
+          } catch (e) { /* already closed */ }
+        },
+      };
+      beginSession(link);
+
       const pump = (async () => {
         while (true) {
           const { value, done } = await reader.read();
           if (done) break;
-          if (!value) continue;
-          /* Both parsers see the stream while the handshake decides: the
-           * resident firmware answers 0x0514, the RAIL TNC overlay app does
-           * not and keeps sending its own block stream. */
-          state.vcp.push(value);
-          if (state.legacy) state.legacy.push(value);
+          if (value) feed(value);
         }
       })();
 
-      const answered = awaitDevInfo(900);
-      try {
-        await sendBytes(RailVcp.devInfoPacket());
-      } catch (e) { /* no writer: the timeout falls back */ }
-
-      if (await answered) {
-        state.report = true;
-        state.legacy = null;
-        note('已连接：电台解码，页面接收');
-        startPolling();
-        poll();
-      } else {
-        state.report = false;
-        state.legacy = state.parser;
-        note('已连接（RAIL TNC bit pipe），等待电台数据...');
-      }
+      const ok = await handshake(900, true);
+      if (!state.link) return;                /* disconnected during the handshake */
+      note(ok ? '已连接：电台解码，页面接收'
+               : '已连接（RAIL TNC bit pipe），等待电台数据...');
 
       await pump;
     } catch (e) {
-      note('连接失败：' + e.message);
+      note('连接失败：' + (e && e.message ? e.message : e));
     } finally {
-      await disconnect();
+      if (state.link && state.link.kind === 'usb') await endSession('已断开');
     }
   }
 
-  async function disconnect() {
-    stopPolling();
-    if (state.handshakeTimer) {
-      clearTimeout(state.handshakeTimer);
-      state.handshakeTimer = null;
+  function onBleClosed() {
+    if (state.link && state.link.kind === 'ble') {
+      endSession('蓝牙连接已断开');
     }
-    if (state.handshake) {
-      const done = state.handshake;
-      state.handshake = null;
-      done(false);
+  }
+
+  async function connectBle() {
+    if (state.connected) {
+      note('先断开当前连接');
+      return;
     }
+    if (!RailBle.supported()) {
+      note('这个浏览器不支持 Web Bluetooth，请用 Chrome / Edge 打开 HTTPS 页面。');
+      return;
+    }
+    if (globalThis.isSecureContext === false) {
+      note('蓝牙需要 HTTPS 或 127.0.0.1 打开本页。');
+      return;
+    }
+    note('选择电台的蓝牙设备…');
+    let link;
     try {
-      if (state.reader) {
-        await state.reader.cancel();
-        state.reader.releaseLock();
-      }
-    } catch (e) { /* already closed */ }
-    try {
-      if (state.port) await state.port.close();
-    } catch (e) { /* already closed */ }
-    state.reader = null;
-    state.port = null;
-    state.connected = false;
-    state.report = false;
-    state.legacy = null;
-    state.vcp = null;
-    state.wantMode = null;
-    if (modeTimer) {
-      clearTimeout(modeTimer);
-      modeTimer = null;
+      link = await RailBle.connect({ onData: feed, onClose: onBleClosed });
+    } catch (e) {
+      note('蓝牙连接失败：' + (e && e.message ? e.message : e));
+      return;
     }
-    const usb = $('chip-usb');
-    usb.textContent = 'NO USB';
-    usb.classList.remove('ok');
-    $('btn-connect').disabled = false;
-    $('btn-disconnect').disabled = true;
-    updateControls();
-    note('已断开');
+
+    beginSession(link);
+    let ok = await handshake(900, true);
+    if (state.link !== link) return;          /* disconnected meanwhile */
+    if (!ok) {
+      /* Vendor BLE channel: same framing, no obfuscation. */
+      ok = await handshake(900, false);
+      if (state.link !== link) return;
+    }
+    if (ok) {
+      note('已连接（' + link.name + '）：电台解码，页面接收');
+    } else {
+      note('蓝牙已连接（' + link.name + '），但电台没有应答；' +
+           '确认蓝牙 TNC 桥已打开。');
+    }
+  }
+
+  function disconnect() {
+    return endSession('已断开');
   }
 
   function setTab(name) {
@@ -1275,6 +1370,16 @@
 
   $('btn-connect').addEventListener('click', connect);
   $('btn-disconnect').addEventListener('click', disconnect);
+  const btnBle = $('btn-ble');
+  if (btnBle) {
+    btnBle.disabled = !RailBle.supported();
+    if (btnBle.disabled) {
+      btnBle.title = '这个浏览器不支持 Web Bluetooth（Chrome / Edge，HTTPS）';
+    } else {
+      btnBle.title = '通过蓝牙（BLE）连接电台';
+      btnBle.addEventListener('click', connectBle);
+    }
+  }
   const btnLbj = $('btn-lbj');
   const btnTdcs = $('btn-tdcs');
   if (btnLbj) btnLbj.addEventListener('click', () => { requestMode(0); });
@@ -1351,10 +1456,10 @@
   /* Exposed for the Node UI smoke test and for browser-side debugging. */
   globalThis.RailTncApp = {
     state, onFrame, onVcpMessage, onReport, poll, startPolling, awaitDevInfo,
-    render, renderTables, scheduleTables, connect, disconnect,
+    render, renderTables, scheduleTables, connect, connectBle, disconnect,
     sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
     openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
-    trainKeyOf, ensureMapData,
+    trainKeyOf, ensureMapData, linkLabel, handshake, endSession,
   };
 })();

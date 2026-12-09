@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAIL TNC</title>
-<link rel="stylesheet" href="css/app.css?v=12">
+<link rel="stylesheet" href="css/app.css?v=13">
 <meta http-equiv="cache-control" content="no-store">
 </head>
 <body>
@@ -12,15 +12,15 @@
   <div class="brand">RAIL TNC</div>
   <span class="chip mono" id="chip-clock">--:--:--</span>
   <div class="status">
-    <span class="chip" id="chip-usb">NO USB</span>
+    <span class="chip" id="chip-usb">NO LINK</span>
     <span class="chip" id="chip-mode">LBJ</span>
     <span class="chip" id="chip-rssi">-- dBm</span>
     <canvas id="rssi-chart" class="rssi-chart" width="128" height="28"
             title="RSSI"></canvas>
   </div>
   <div class="actions">
-    <button id="btn-ble" class="btn" disabled
-            title="蓝牙连接（后续版本）">连接蓝牙</button>
+    <button id="btn-ble" class="btn"
+            title="通过蓝牙（BLE）连接电台">连接蓝牙</button>
     <button id="btn-connect" class="btn primary">连接 USB</button>
     <button id="btn-disconnect" class="btn" disabled>断开</button>
   </div>
@@ -33,7 +33,7 @@
       <button class="tab" data-tab="tdcs">TDCS</button>
       <button class="tab" data-tab="raw">原始 / 调试</button>
     </div>
-    <span id="conn-note" class="note">双击本页即可用，浏览器要桌面版 Chrome / Edge。</span>
+    <span id="conn-note" class="note">双击本页即可用，浏览器要桌面版 Chrome / Edge；手机 Chrome 可走蓝牙。</span>
     <div class="pos-control">
       <button id="btn-geo" class="btn">定位</button>
     </div>
@@ -122,14 +122,15 @@
   </section>
 </main>
 
-<script src="js/lbj_models.js?v=12"></script>
-<script src="js/protocol.js?v=12"></script>
-<script src="js/vcp.js?v=12"></script>
-<script src="js/geo_route.js?v=12"></script>
-<script src="js/map.js?v=12"></script>
-<script src="js/train_type.js?v=12"></script>
-<script src="js/lbj.js?v=12"></script>
-<script src="js/tdcs.js?v=12"></script>
-<script src="js/app.js?v=12"></script>
+<script src="js/lbj_models.js?v=13"></script>
+<script src="js/protocol.js?v=13"></script>
+<script src="js/vcp.js?v=13"></script>
+<script src="js/ble.js?v=13"></script>
+<script src="js/geo_route.js?v=13"></script>
+<script src="js/map.js?v=13"></script>
+<script src="js/train_type.js?v=13"></script>
+<script src="js/lbj.js?v=13"></script>
+<script src="js/tdcs.js?v=13"></script>
+<script src="js/app.js?v=13"></script>
 </body>
 </html>
