@@ -1,4 +1,4 @@
-/* Web Bluetooth transport for the RAIL TNC page.
+/* Web Bluetooth transport for the LBJ固件伴侣 page.
  *
  * The radio side is a transparent byte pipe: bytes the host writes appear on
  * the firmware's BLE UART, and whatever the firmware answers comes back as

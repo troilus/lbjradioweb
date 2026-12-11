@@ -129,6 +129,24 @@ test('downloadUrl encodes each path segment', () => {
   );
 });
 
+test('categorizeApks picks the newest companion APK from the archive root', () => {
+  const entries = catalog.categorizeApks([
+    { name: 'LBJCompanion-v0.0.2.apk', size: 5_200_000 },
+    { name: 'LBJCompanion-v0.0.10.apk', size: 5_400_000 },
+    { name: 'LBJRADIO-cn.v5.6.18-pa4.bin', size: 120424 },
+    { name: 'LBJRX-cn.v5.6.15.app', size: 6042 }
+  ]);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].name, 'LBJCompanion-v0.0.10.apk');
+  assert.equal(entries[0].version, '0.0.10');
+  assert.equal(entries[0].kind, 'apk');
+  assert.equal(entries[0].size, 5_400_000);
+  assert.equal(entries[0].url, 'https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.0.10.apk');
+  assert.equal(entries[1].version, '0.0.2');
+  assert.equal(catalog.isApkFile('LBJCompanion-v0.0.1.apk'), true);
+  assert.equal(catalog.isApkFile('LBJRX-cn.v5.6.15.app'), false);
+});
+
 test('formatEntryLabel prefers the version and appends the size', () => {
   assert.equal(catalog.formatEntryLabel({ version: '5.5.0', size: 105756 }), 'v5.5.0 · 103 KB');
   assert.equal(catalog.formatEntryLabel({ version: '', name: 'raw.bin', size: 0 }), 'raw.bin');

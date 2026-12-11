@@ -13,6 +13,7 @@
 <link href="css/channel-editor.css" rel="stylesheet">
 <link href="css/k5-tdcs.css" rel="stylesheet">
 <link href="css/calibration.css" rel="stylesheet">
+<link href="css/companion.css" rel="stylesheet">
 </head>
 <body data-theme="light">
 
@@ -150,8 +151,14 @@
             </a>
             <a class="nav-item" href="/tnc">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h7l2-5 3 10 2-5h4"/><circle cx="3" cy="12" r="1.5"/><circle cx="21" cy="12" r="1.5"/></svg>
-                <span class="nav-item-label">RAIL TNC</span>
+                <span class="nav-item-label">LBJ固件伴侣</span>
             </a>
+            <button class="nav-item" data-route="companion"
+                    data-tool-view="companion" data-name="LBJ Firmware Companion APP"
+                    data-section-i18n="studio_nav_companion">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M12 6.5v6"/><path d="m9.5 10 2.5 2.5 2.5-2.5"/><path d="M10.5 18.5h3"/></svg>
+                <span class="nav-item-label" data-i18n="studio_nav_companion">LBJ固件伴侣APP</span>
+            </button>
         </div>
         <div class="sidebar-foot">
             <a class="sidebar-hits" href="https://hits.sh/lbj.xanyi.eu.org/" target="_blank" rel="noopener noreferrer">
@@ -1009,6 +1016,47 @@
                 </section>
             </div>
 
+            <!-- ─────────── LBJ 固件伴侣 APP ─────────── -->
+            <div class="tool-view companion-view" id="companion-content" role="region" hidden>
+                <header class="companion-head">
+                    <span class="companion-eyebrow">伴侣 APP</span>
+                    <h2 class="companion-title">LBJ固件伴侣</h2>
+                    <p class="companion-lead">手机连接电台，查看 LBJ / TDCS 解码、列车与线路信息。</p>
+                    <ul class="companion-models">
+                        <li><span class="companion-model">UV-K1</span><span class="companion-ok">可用</span></li>
+                        <li><span class="companion-model">UV-K10</span><span class="companion-ok">可用</span></li>
+                    </ul>
+                </header>
+
+                <div class="companion-cards">
+                    <section class="companion-card" aria-labelledby="companionAndroidTitle">
+                        <span class="companion-icon companion-icon-android" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 10a5 5 0 0 1 10 0v7a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 17Z"/><path d="M8 10h8"/><path d="m8.5 5.5-1-1.5"/><path d="m15.5 5.5 1-1.5"/><path d="M10 14h.01M14 14h.01"/></svg>
+                        </span>
+                        <h3 id="companionAndroidTitle">安卓 APP</h3>
+                        <p class="companion-meta" id="companionApkMeta">正在读取 archive …</p>
+                        <div class="companion-actions">
+                            <a class="btn primary companion-download" id="companionApkLink" href="#"
+                               aria-disabled="true" download>下载 APK</a>
+                            <button type="button" class="btn companion-refresh" id="companionApkRefresh">刷新</button>
+                        </div>
+                    </section>
+
+                    <section class="companion-card" aria-labelledby="companionIosTitle">
+                        <span class="companion-icon companion-icon-ios" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16.7 12.6c0-2.3 1.9-3.4 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.7.8-3.4.8-.7 0-1.8-.8-3-.8-1.5 0-3 .9-3.8 2.3-1.6 2.8-.4 7 1.2 9.3.8 1.1 1.7 2.3 2.9 2.3 1.2 0 1.6-.7 3-.7s1.8.7 3 .7 2-1.1 2.8-2.2c.9-1.3 1.3-2.5 1.3-2.6-.1 0-2.6-1-2.6-3.8Z"/><path d="M14.5 5.9c.6-.8 1.1-1.9 1-3-.9 0-2 .6-2.7 1.4-.6.7-1.1 1.8-1 2.9 1.1.1 2.1-.5 2.7-1.3Z"/></svg>
+                        </span>
+                        <h3 id="companionIosTitle">iOS APP</h3>
+                        <p class="companion-meta">App Store 版本准备中</p>
+                        <div class="companion-actions">
+                            <button type="button" class="btn companion-download" id="companionIosBtn" disabled>敬请期待</button>
+                        </div>
+                    </section>
+                </div>
+
+                <p class="companion-footnote">安卓 APK 取自在线归档目录 archive；下载后直接安装，用 USB 或蓝牙连接电台。</p>
+            </div>
+
             <section class="progress-container" id="progressContainer" aria-live="polite">
                 <div class="progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div class="progress-fill" id="progressFill"></div>
@@ -1064,5 +1112,6 @@
 <script src="js/view-apps.js"></script>
 <script src="js/view-calibration.js"></script>
 <script src="js/view-channels.js"></script>
+<script src="js/view-companion.js"></script>
 </body>
 </html>

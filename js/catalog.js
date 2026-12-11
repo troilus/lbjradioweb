@@ -2,8 +2,8 @@
 //
 // Source of truth is the GitHub Contents API for troilus/lbjradioweb @ main
 // (the branch GitHub Pages serves as https://lbj.xanyi.eu.org). Only two
-// requests are ever needed: the archive root for .bin firmware images and
-// archive/apps for .app overlays.
+// requests are ever needed: the archive root for .bin firmware images (and the
+// companion .apk), and archive/apps for .app overlays.
 //
 // Unauthenticated GitHub API calls are limited to 60 per hour per IP, so a
 // successful listing is cached in localStorage for CACHE_TTL_MS, and a 403/429
@@ -52,6 +52,13 @@
 
   function isAppFile(name) {
     return typeof name === 'string' && /\.app$/i.test(name);
+  }
+
+  // The phone app (LBJ固件伴侣 APP) sits in the archive root next to the .bin
+  // images, so the firmware listing already carries it and no extra API request
+  // is needed.
+  function isApkFile(name) {
+    return typeof name === 'string' && /\.apk$/i.test(name);
   }
 
   // "LBJRADIO.v5.5.0.bin"        -> LBJRADIO / 5.5.0
@@ -119,6 +126,22 @@
     return {
       name,
       kind: 'app',
+      base,
+      group: label.toLowerCase(),
+      label,
+      version,
+      suffix
+    };
+  }
+
+  // "LBJCompanion-v0.0.1.apk" -> LBJCompanion / 0.0.1
+  function parseApkName(name) {
+    if (!isApkFile(name)) return null;
+    const { base, version, suffix } = splitVersionedName(name, 'apk');
+    const label = humanizeBase(base) || String(name);
+    return {
+      name,
+      kind: 'apk',
       base,
       group: label.toLowerCase(),
       label,
@@ -231,6 +254,25 @@
         });
       })
       .filter(Boolean));
+  }
+
+  // Newest APK first; the companion page only shows entries[0].
+  function categorizeApks(files) {
+    return (Array.isArray(files) ? files : [])
+      .map(file => {
+        const parsed = parseApkName(file && file.name);
+        if (!parsed) return null;
+        return Object.assign(parsed, {
+          size: Number(file.size) || 0,
+          path: ARCHIVE_PATH + '/' + parsed.name,
+          url: downloadUrl(parsed.name)
+        });
+      })
+      .filter(Boolean)
+      .sort((a, b) => {
+        const delta = compareVersionDesc(a.version, b.version);
+        return delta !== 0 ? delta : a.name.localeCompare(b.name);
+      });
   }
 
   function downloadUrl(path) {
@@ -442,6 +484,13 @@
     return Object.assign(result, { groups: categorizeApps(result.files) });
   }
 
+  async function loadApks(options) {
+    const result = await loadListing({
+      path: ARCHIVE_PATH, cacheKey: CACHE_FIRMWARE_KEY, force: options && options.force
+    });
+    return Object.assign(result, { entries: categorizeApks(result.files) });
+  }
+
   // Download an archive file (CORS is open on the Pages host). The API's `size`
   // is authoritative: Pages serves gzip, so Content-Length is not the real size.
   async function fetchBinary(url, expectedSize) {
@@ -470,11 +519,12 @@
     REPO, BRANCH, ARCHIVE_PATH, APPS_PATH, DOWNLOAD_BASE, CACHE_TTL_MS,
     // pure helpers
     isFirmwareFile, isAppFile, splitVersionedName, parseFirmwareName, parseAppName,
+    isApkFile, parseApkName, categorizeApks,
     categorizeFirmware, categorizeApps, groupEntries, downloadUrl, compareVersionDesc,
     isK5TdcsFile, parseK5TdcsVersion, categorizeK5Firmware,
     isK5LbjFile, parseK5LbjVersion,
     formatSize, formatEntryLabel, flatten, findEntry, findNewestFor,
     // runtime
-    loadFirmware, loadK5Firmware, loadApps, fetchBinary, boot
+    loadFirmware, loadK5Firmware, loadApps, loadApks, fetchBinary, boot
   };
 });

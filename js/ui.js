@@ -9,8 +9,8 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.23";
-    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs"];
+    const VERSION = "0.24";
+    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "companion"];
 
     const serial = window.LBJSerial;
     const controller = window.UVStudioSerial;
@@ -60,7 +60,8 @@
         "slots": "slotsPageNote",
         "apps": "appsPageNote",
         "channels": "channelPageNote",
-        "k5tdcs": "k5PageNote"
+        "k5tdcs": "k5PageNote",
+        "companion": "companionPageNote"
     };
 
     let currentOperation = null;

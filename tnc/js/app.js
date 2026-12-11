@@ -1,4 +1,4 @@
-/* RAIL TNC web page: Web Serial / Web Bluetooth transport, tables and map. */
+/* LBJ固件伴侣 web page: Web Serial / Web Bluetooth transport, tables and map. */
 (function () {
   'use strict';
 
@@ -1314,7 +1314,7 @@
       const ok = await handshake(900, true);
       if (!state.link) return;                /* disconnected during the handshake */
       note(ok ? '已连接：电台解码，页面接收'
-               : '已连接（RAIL TNC bit pipe），等待电台数据...');
+               : '已连接（LBJ固件伴侣），等待电台数据...');
 
       await pump;
     } catch (e) {

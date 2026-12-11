@@ -18,9 +18,9 @@
 
 本站是 GitHub Pages（`lbj.xanyi.eu.org`），从 `main` 分支根目录发布。改动只有 commit + push 到 `main` 后才会在线上生效，通常 1–2 分钟重建；验证线上效果前先确认已推送。
 
-## RAIL TNC 页面
+## LBJ固件伴侣页面（/tnc）
 
-`tnc/` 是 RAIL TNC 网页（`index.html` + `css/` + `js/`），由左侧栏最后一项 `/tnc` 打开；
+`tnc/` 是 LBJ固件伴侣网页（`index.html` + `css/` + `js/`），由左侧栏「LBJ固件伴侣」打开；
 车次/线路数据不在本站维护，页面运行时从 `https://cr.xanyi.eu.org/routes.js` / `meta.js`
 用 `<script>` 读取，所以 `tnc/` 下没有 `data/` 目录。页面不提供 CSV/JSON 导出，时钟在
 顶栏最左侧。详情在页面下半页三栏显示，地图默认只画点选的车，头栏勾选“显示所有车辆”才画全部；
@@ -38,6 +38,17 @@
 版本后缀必须带分隔符：`js/catalog.js` 的 `splitVersionedName()` 只在 `v<版本>`
 后面紧跟 `.` / `_` / `-` 时才认后缀，`...v5.6.11dev.bin` 会被解析成版本 5.6 +
 后缀 `.11dev`，在列表里排到 5.6.10 之下；写成 `...v5.6.11-dev.bin` 才是 5.6.11。
+
+## APK 归档
+
+`archive/LBJCompanion-v0.0.1.apk` 是 Android「LBJ固件伴侣」的签名包（K1/K5 V3
+走 USB Type-C，K10 Pro 可走蓝牙或 USB）。文件名里的版本必须和 App 的
+`versionName` 一致；升版本时新增文件，不要覆盖旧包。APK 在 `.gitattributes`
+里按 binary 处理，避免 Git 做换行转换。
+
+下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
+`css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
+显示版本和大小；没有 APK 时按钮置灰，iOS 按钮固定「敬请期待」。
 
 ## 字库写入页
 
