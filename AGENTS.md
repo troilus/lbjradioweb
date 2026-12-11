@@ -41,11 +41,13 @@
 
 ## APK 归档
 
-`archive/LBJCompanion-v0.0.1.apk` / `archive/LBJCompanion-v0.0.2.apk` 是 Android
-「LBJ固件伴侣」的签名包（K1/K5 V3 走 USB Type-C，K10 Pro 可走蓝牙或 USB）。
-0.0.2 修了地图页原生 AndroidView 盖住顶部三个标签的问题。文件名里的版本必须和
-App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。APK 在 `.gitattributes`
-里按 binary 处理，避免 Git 做换行转换。
+`archive/LBJCompanion-v0.0.1.apk` / `archive/LBJCompanion-v0.0.2.apk` /
+`archive/LBJCompanion-v0.0.3.apk` 是 Android「LBJ固件伴侣」的签名包（K1/K5 V3 走
+USB Type-C 直连或 K 头写频线，K10 Pro 可走蓝牙或 USB）。0.0.2 修了地图页原生
+AndroidView 盖住顶部三个标签的问题；0.0.3 加了 K 头写频线（CH340 / CP210x /
+FTDI / PL2303，38400 8N1）。文件名里的版本必须和 App 的 `versionName` 一致；
+升版本时新增文件，不要覆盖旧包。APK 在 `.gitattributes` 里按 binary 处理，
+避免 Git 做换行转换。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
