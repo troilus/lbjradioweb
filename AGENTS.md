@@ -73,6 +73,10 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   `wprd0x`；点有位置的卡片居中到该车最新定位并高亮；有手机定位时卡片显示
   `距离 x.x km`；TDCS 按车次号永久合并（跨天），启动时清掉旧重复卡。
   0.0.6 曾用同一版本号重编过一次（加入 TDCS 合并），以 archive 里的文件为准。
+- 0.0.7：地图叠加 OpenRailwayMap 铁路线路图层（默认开，设置里可关）。ORM 瓦片
+  是 WGS-84，按每块瓦片中心转 GCJ-02 后绘制，和高德底图/列车点对齐；图层取到
+  z19，超过后 overzoom；与底图共用 512 MB 瓦片缓存；开启时地图左下角显示
+  `© OpenRailwayMap · © OpenStreetMap` 署名。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
