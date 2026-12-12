@@ -1053,17 +1053,27 @@
                         </div>
                     </section>
 
-                    <section class="companion-card" aria-labelledby="companionDebugTitle">
-                        <span class="companion-icon companion-icon-debug" aria-hidden="true">
-                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7 9 3 3-3 3"/><path d="M12.5 15H17"/></svg>
-                        </span>
-                        <h3 id="companionDebugTitle">蓝牙调试台</h3>
-                        <p class="companion-meta">查看 BLE 服务/特征，发 0x0740、0x0514 并导出日志</p>
-                        <div class="companion-actions">
-                            <a class="btn companion-download" href="ble-debug/">打开调试台</a>
-                        </div>
-                    </section>
                 </div>
+
+                <section class="companion-release" aria-labelledby="companionReleaseTitle">
+                    <h3 id="companionReleaseTitle">版本更新</h3>
+                    <div class="companion-release-item">
+                        <div class="companion-release-head">
+                            <strong>v0.0.7</strong>
+                            <span>2026-12-12</span>
+                        </div>
+                        <ul class="companion-release-list">
+                            <li>地图叠加 <strong>OpenRailwayMap</strong> 铁路线路图层（轨道、信号等基础设施），默认开启，可在设置中关闭；OSM 的 WGS-84 坐标按瓦片转成 GCJ-02，与高德底图和列车点对齐。</li>
+                            <li>先加载高德底图，再加载铁路图层；两层使用独立线程与内存缓存，铁路瓦片预取下一级，缩放更顺、不再抢底图的带宽。</li>
+                            <li>修复铁路图层闪烁：瓦片按 256 px 解码、缓存加倍、失败静默退避，不再反复重画。</li>
+                            <li>地图默认视野放大两级，最大 20 级（z18 以上放大显示）；底图瓦片源改为 wprd。</li>
+                            <li>点击有位置的记录卡片：地图居中到该车最新定位并高亮；有手机定位时卡片显示“距离 x.x km”。</li>
+                            <li>地图视图记忆：切换标签或重启 App 后回到上次的位置和缩放。</li>
+                            <li>地图上的列车标记不再响应点击，避免误触。</li>
+                            <li>调试日志默认关闭，可在“设置 → 显示调试日志”中开启。</li>
+                        </ul>
+                    </div>
+                </section>
 
                 <p class="companion-footnote">安卓 APK 取自在线归档目录 archive；下载后直接安装，用 USB 或蓝牙连接电台。</p>
             </div>

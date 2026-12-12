@@ -79,7 +79,8 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   `© OpenRailwayMap · © OpenStreetMap` 署名。
   同日重编过一次（版本号仍 0.0.7）：先等高德瓦片加载完再下铁路、两层分开的
   线程池与内存缓存、失败瓦片静默退避（修掉重画死循环导致的狂闪）、z<10 不加载
-  铁路——以 archive 里的文件为准。
+  铁路、铁路瓦片按 256 px 解码并预取下一级；地图视图跨 tab/重启记忆；调试日志
+  默认关闭（设置里开启）；地图上的列车标记不再可点——以 archive 里的文件为准。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
@@ -89,7 +90,8 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 ## 蓝牙调试台（/ble-debug）
 
 `ble-debug/` 是独立的 Web Bluetooth 调试页（`index.html` + `vcp.js` + `ble-debug.js`
-+ `ble-debug.css`），入口是「LBJ固件伴侣」页的第三张卡片，不经站内 SPA。
++ `ble-debug.css`），不经站内 SPA。下载页不再放它的入口（2026-12 按用户要求去掉），
+需要时直接访问 `/ble-debug/`。
 用途：验证宝峰 A1D 这类 BLE 透传适配器能不能给 K1/K5 V3 当写频/监视链路。
 
 - A1D 的数据口是 OLA 那一对：服务 `0xAE00`、写 `0xAE01`（无响应写）、收 `0xAE02`

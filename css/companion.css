@@ -104,13 +104,6 @@
     color: var(--text-secondary);
 }
 
-.companion-icon-debug {
-    background: color-mix(in oklab, #0ea5e9 16%, transparent);
-    color: #0369a1;
-}
-
-[data-theme="dark"] .companion-icon-debug { color: #7dd3fc; }
-
 .companion-meta {
     margin: 0;
     min-height: 17px;
@@ -149,6 +142,52 @@ a.companion-download[aria-disabled="true"] {
     font-size: 12.5px;
     color: var(--text-muted);
 }
+
+.companion-release {
+    margin-top: 18px;
+    padding: 16px 18px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.companion-release h3 {
+    margin: 0 0 10px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.companion-release-item + .companion-release-item { margin-top: 14px; }
+
+.companion-release-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.companion-release-head strong {
+    font-size: 13px;
+    color: var(--accent-hover);
+}
+
+.companion-release-head span {
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.companion-release-list {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    line-height: 1.65;
+    color: var(--text-secondary);
+}
+
+.companion-release-list li + li { margin-top: 4px; }
+
+.companion-release-list strong { color: var(--text); }
 
 @media (max-width: 560px) {
     .companion-cards { grid-template-columns: 1fr; }
