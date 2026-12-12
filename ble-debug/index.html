@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="cache-control" content="no-store">
+<title>BLE 调试台 · LBJ Radio</title>
+<link rel="stylesheet" href="ble-debug.css?v=1">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-name">BLE 调试台</span>
+    <span class="tag">DEBUG</span>
+  </div>
+  <div class="conn" id="connState" data-state="idle">
+    <span class="dot" aria-hidden="true"></span>
+    <span id="connText">未连接</span>
+  </div>
+</header>
+
+<div class="warn" id="unsupported" hidden>
+  这个浏览器不支持 Web Bluetooth。请用 Android 版 Chrome / Edge 打开；iOS Safari 不支持。
+</div>
+
+<main>
+
+  <section class="card">
+    <h2>1. 连接 A1D</h2>
+    <div class="row">
+      <button type="button" class="btn primary" id="btnConnect">选择并连接蓝牙</button>
+      <button type="button" class="btn" id="btnDisconnect" disabled>断开</button>
+    </div>
+    <p class="meta" id="devInfo">未选择设备</p>
+    <p class="hint">
+      先断开其它 App（包括 LBJ固件伴侣）对这个适配器的占用。A1D 的透传服务是
+      <code>0x50FF</code>，不是 K10 固件的 <code>0xFF12</code>。
+    </p>
+    <details>
+      <summary>可选服务 / 额外 UUID</summary>
+      <div class="chips" id="svcChips"></div>
+      <label class="field">
+        <span>额外服务 UUID（逗号或空格分隔）</span>
+        <input id="extraServices" type="text" spellcheck="false"
+               placeholder="例如 0000ffe1-0000-1000-8000-00805f9b34fb">
+      </label>
+      <p class="hint">
+        Web Bluetooth 只能访问连接时声明的服务。若列表里没有目标服务，先在 nRF Connect
+        里看它的 UUID，填到上面后重连；也可以试试下面的广播扫描。
+      </p>
+    </details>
+    <div class="row">
+      <button type="button" class="btn" id="btnAdv" hidden>广播扫描 10 秒</button>
+    </div>
+  </section>
+
+  <section class="card" id="servicesCard" hidden>
+    <h2>2. 服务 / 特征</h2>
+    <p class="meta" id="serviceCount"></p>
+    <div id="servicesList"></div>
+  </section>
+
+  <section class="card">
+    <h2>3. 发送</h2>
+    <div class="row wrap">
+      <label class="field grow">
+        <span>写入特征</span>
+        <select id="writeTarget"></select>
+      </label>
+      <label class="check"><input type="checkbox" id="autoWrite" checked> 自动选择</label>
+    </div>
+    <div class="row wrap">
+      <label class="check"><input type="radio" name="fmt" id="fmtHex" checked> HEX</label>
+      <label class="check"><input type="radio" name="fmt" id="fmtText"> 文本</label>
+      <label class="check"><input type="checkbox" id="appendCrlf"> 末尾加 CRLF</label>
+    </div>
+    <textarea id="payload" rows="3" spellcheck="false">AB CD 04 00 56 6B 14 E6 22 7A DC BA</textarea>
+    <div class="chips" id="presets"></div>
+    <div class="row wrap">
+      <button type="button" class="btn primary" id="btnSend">发送</button>
+      <label class="field small">重复
+        <input id="repeatCount" type="number" value="1" min="1" max="100">
+      </label>
+      <label class="field small">间隔
+        <input id="repeatMs" type="number" value="200" min="20" max="10000"> ms
+      </label>
+      <button type="button" class="btn" id="btnRepeat">开始重复</button>
+    </div>
+    <div class="row">
+      <label class="check"><input type="checkbox" id="autoPoll"> 自动轮询 0x0740（200 ms）</label>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>4. 一键判定</h2>
+    <p class="hint">
+      K1 的 K 头是 38400 8N1；OLA（A1D）文档里是 9600。下面直接验证它到底能不能在
+      38400 下透传：收到 <code>0x0741</code> / <code>0x0515</code> 就说明可以用。
+    </p>
+    <div class="row wrap">
+      <button type="button" class="btn primary" id="btnTestVcp">VCP 38400 判定</button>
+      <button type="button" class="btn" id="btnTestAt">AT 探测</button>
+      <button type="button" class="btn" id="btnTestProgram">宝峰 PROGRAM</button>
+      <button type="button" class="btn" id="btnListen">被动监听 5 秒</button>
+    </div>
+    <pre class="diag" id="diag">等待测试…</pre>
+  </section>
+
+  <section class="card">
+    <h2>5. 日志</h2>
+    <p class="meta" id="statLine">TX 0 B · RX 0 B · VCP 0 帧</p>
+    <p class="meta" id="statFrame">最近帧：—</p>
+    <div class="row wrap">
+      <button type="button" class="btn" id="btnClear">清空</button>
+      <button type="button" class="btn" id="btnCopy">复制</button>
+      <button type="button" class="btn" id="btnDownload">下载 .txt</button>
+      <label class="check"><input type="checkbox" id="showAscii" checked> 显示 ASCII</label>
+    </div>
+    <ul class="log" id="logList"></ul>
+  </section>
+
+  <p class="footnote">
+    原始帧格式：<code>AB CD | size u16 LE | XOR(cmd|bodyLen|body|crc16) | DC BA</code>。
+    写入原始数据不会改固件；最多让电台进入编程/监视模式，重新上电即可恢复。
+  </p>
+</main>
+
+<script src="vcp.js?v=1"></script>
+<script src="ble-debug.js?v=1"></script>
+</body>
+</html>

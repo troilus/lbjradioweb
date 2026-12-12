@@ -53,6 +53,24 @@ FTDI / PL2303，38400 8N1）。文件名里的版本必须和 App 的 `versionNa
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
 显示版本和大小；没有 APK 时按钮置灰，iOS 按钮固定「敬请期待」。
 
+## 蓝牙调试台（/ble-debug）
+
+`ble-debug/` 是独立的 Web Bluetooth 调试页（`index.html` + `vcp.js` + `ble-debug.js`
++ `ble-debug.css`），入口是「LBJ固件伴侣」页的第三张卡片，不经站内 SPA。
+用途：验证宝峰 A1D 这类 BLE 透传适配器能不能给 K1/K5 V3 当写频/监视链路。
+
+- A1D 的透传服务是 `000050FF-0000-1000-8000-00805F9B34FB`（从 OLA APK 逆出），
+  **不是** K10 固件的 `0xFF12`；App 报“未找到 FF12 服务”对 A1D 是正常的。
+- Web Bluetooth 只能访问 `requestDevice()` 时列进 `optionalServices` 的服务，
+  页面因此维护一个已知透传服务的超集；写入/通知特征按属性自动挑，0x50FF 优先。
+  GAP/GATT（0x1800/0x1801）在 Chrome 的 GATT blocklist 里，不能请求。
+- `vcp.js` 是 K1/K5 的 VCP 帧（`AB CD | size | XOR(cmd|len|body|crc) | DC BA`，
+  CRC-16/0x1021；`0x0740` 轮询、`0x0514` 握手，时间戳用秒）。K10 的 BLE 方言
+  （CRC-16/0x8408、无 XOR、服务 0xFF12）不要喂给它。
+- 结论只陈述事实：收到 `0x0741` / `0x0515` 才说明 38400 下能透传；没回包时分不清
+  “A1D 是 9600”“不是透传固件”“K 头没接好”，要按导出的日志判断，别在页面里
+  猜一个结论。
+
 ## 字库写入页
 
 左侧「刷写字库」（`data-route="font"`）由 `js/view-font.js` + `js/font-image.js` 驱动，

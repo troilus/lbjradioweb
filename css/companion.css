@@ -104,6 +104,13 @@
     color: var(--text-secondary);
 }
 
+.companion-icon-debug {
+    background: color-mix(in oklab, #0ea5e9 16%, transparent);
+    color: #0369a1;
+}
+
+[data-theme="dark"] .companion-icon-debug { color: #7dd3fc; }
+
 .companion-meta {
     margin: 0;
     min-height: 17px;
