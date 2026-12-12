@@ -1272,7 +1272,9 @@
     }
     try {
       const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 115200 });
+      /* 38400 is the firmware's UART (K head); the radio's own USB CDC
+       * ignores the requested rate, so one value works for both cables. */
+      await port.open({ baudRate: 38400 });
       if (typeof port.setSignals === 'function') {
         try {
           await port.setSignals({ dataTerminalReady: true, requestToSend: true });

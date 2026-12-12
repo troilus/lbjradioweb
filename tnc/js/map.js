@@ -66,7 +66,7 @@
     const tx = ((x % n) + n) % n;
     const ty = Math.max(0, Math.min(n - 1, y));
     const host = 1 + (((tx + ty) % 4) + 4) % 4;
-    return 'https://webrd0' + host + '.is.autonavi.com/appmaptile' +
+    return 'https://wprd0' + host + '.is.autonavi.com/appmaptile' +
       '?lang=zh_cn&size=1&scale=1&style=7&x=' + tx + '&y=' + ty + '&z=' + z;
   }
 
