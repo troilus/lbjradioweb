@@ -59,11 +59,18 @@ FTDI / PL2303，38400 8N1）。文件名里的版本必须和 App 的 `versionNa
 + `ble-debug.css`），入口是「LBJ固件伴侣」页的第三张卡片，不经站内 SPA。
 用途：验证宝峰 A1D 这类 BLE 透传适配器能不能给 K1/K5 V3 当写频/监视链路。
 
-- A1D 的透传服务是 `000050FF-0000-1000-8000-00805F9B34FB`（从 OLA APK 逆出），
-  **不是** K10 固件的 `0xFF12`；App 报“未找到 FF12 服务”对 A1D 是正常的。
-- Web Bluetooth 只能访问 `requestDevice()` 时列进 `optionalServices` 的服务，
-  页面因此维护一个已知透传服务的超集；写入/通知特征按属性自动挑，0x50FF 优先。
-  GAP/GATT（0x1800/0x1801）在 Chrome 的 GATT blocklist 里，不能请求。
+- A1D 的数据口是 OLA 那一对：服务 `0xAE00`、写 `0xAE01`（无响应写）、收 `0xAE02`
+  （notify）；同一模块也可能把它们挂在 `0xFF00` 服务下，还带 `0xAE04`（notify）、
+  `0xAE10`（read/write）、`0xFF01`（indicate）、`0xFF02`（writeNR）。OLA 的 dex 里
+  只有 `AE00/AE01/AE02` 和 CCCD 字符串，`AE04/AE10/FF0x` 一次都没出现，所以数据口
+  按特征对识别，**不要按服务 UUID 认**。`0x50FF` 是早期误判，不是透传口。
+- 选路顺序：`AE01` → `FF02` → 同服务内 writeNR+notify → 同服务内有 notify →
+  `0x50FF` → 任意 write → 第一个可写。早期版本让“带响应写”优先，结果全写进了
+  `AE10`（模块配置寄存器），0x0740 自然没有回包。
+- 通知可能同时来自 AE02/AE04/FF01，Web Bluetooth 里三路都会订阅，但每个特征单独
+  一份解析缓冲（`restByChar`），只把“解码通道”那一路喂给 VCP 解析器；否则三条流
+  交错会破坏帧同步。“通道扫描”会临时全部参与解码，逐个写口发 2×0x0740+1×0x0514，
+  汇总“写口 → 哪个通知特征 → 什么帧”，用来现场定位数据口。
 - `vcp.js` 是 K1/K5 的 VCP 帧（`AB CD | size | XOR(cmd|len|body|crc) | DC BA`，
   CRC-16/0x1021；`0x0740` 轮询、`0x0514` 握手，时间戳用秒）。K10 的 BLE 方言
   （CRC-16/0x8408、无 XOR、服务 0xFF12）不要喂给它。

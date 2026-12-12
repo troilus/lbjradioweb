@@ -1,9 +1,16 @@
-/* BLE debug console for the Baofeng A1D / K10 BLE adapters.
+/* BLE debug console for Baofeng BLE dongles (A1D) and the K10's own BLE.
  *
  * Web Bluetooth can only see services listed at requestDevice() time, so the
- * list below is a superset of the known vendor UART services.  The A1D's
- * transparent service is 0x50FF (from the OLA APK), not the K10 firmware's
- * 0xFF12.  The write/notify pair is picked by characteristic properties.
+ * list below is a superset of the known vendor UART services.
+ *
+ * The A1D's data pipe is the OLA pair: service 0xAE00 with characteristic
+ * 0xAE01 (write without response) and 0xAE02 (notify); the same module can
+ * expose it inside a 0xFF00 service together with 0xAE04/0xAE10/0xFF01/
+ * 0xFF02.  OLA's dex only contains the AE00/AE01/AE02 strings and the CCCD,
+ * so AE01/AE02 is the pair that actually carries the radio's UART.  Pick the
+ * pair by characteristic UUID, never by the container service alone.
+ *
+ * 0x50FF was an earlier guess and is not the transparent pipe.
  */
 (function () {
   'use strict';
@@ -31,6 +38,7 @@
     servicesList: $('servicesList'),
     serviceCount: $('serviceCount'),
     writeTarget: $('writeTarget'),
+    decodeTarget: $('decodeTarget'),
     autoWrite: $('autoWrite'),
     fmtHex: $('fmtHex'),
     fmtText: $('fmtText'),
@@ -43,6 +51,7 @@
     btnRepeat: $('btnRepeat'),
     autoPoll: $('autoPoll'),
     btnTestVcp: $('btnTestVcp'),
+    btnScan: $('btnScan'),
     btnTestAt: $('btnTestAt'),
     btnTestProgram: $('btnTestProgram'),
     btnListen: $('btnListen'),
@@ -58,7 +67,9 @@
 
   const BASE = '-0000-1000-8000-00805f9b34fb';
   const KNOWN_SERVICES = [
-    [0x50ff, '宝峰 A1D / 透传'],
+    [0xae00, '宝峰 A1D 数据口（OLA）'],
+    [0xff00, 'A1D 模块（AE01/AE02 等）'],
+    [0x50ff, '旧假设，非 A1D 透传'],
     [0xff12, 'K10 固件 BLE'],
     [0xffe0, '常见透传 FFE0'],
     [0xffe1, 'FFE1'],
@@ -66,12 +77,9 @@
     [0xfff1, 'FFF1'],
     [0xfff2, 'FFF2'],
     [0xfff3, 'FFF3'],
-    [0xff00, 'FF00'],
     [0xffe2, 'FFE2'],
     [0xffe3, 'FFE3'],
     [0xffe5, 'FFE5'],
-    [0xae00, 'AE00'],
-    [0xae01, 'AE01'],
     [0x1800, 'GAP'],
     [0x1801, 'GATT'],
     [0x180a, 'Device Info'],
@@ -83,6 +91,21 @@
    * table only so an already-granted service still prints a name. */
   const NEVER_REQUEST = new Set([0x1800, 0x1801]);
 
+  /* Characteristic UUIDs that carry the radio UART on the A1D (OLA's dex uses
+   * exactly these three): 0xAE01 host->radio, 0xAE02 radio->host. */
+  const UART_WRITE_AE01 = '0xAE01';
+  const UART_NOTIFY_AE02 = '0xAE02';
+  const ALT_WRITE_FF02 = '0xFF02';
+
+  const CHAR_LABELS = {
+    '0xAE01': '数据入口 writeNR',
+    '0xAE02': '数据出口 notify',
+    '0xAE04': '第二路 notify',
+    '0xAE10': '模块配置 read/write',
+    '0xFF01': 'indicate',
+    '0xFF02': 'writeNR'
+  };
+
   const state = {
     device: null,
     server: null,
@@ -92,12 +115,17 @@
     subButtons: new Map(),
     subs: new Map(),
     frameHistory: [],
+    serviceOf: new Map(),
     writeChar: null,
     autoChar: null,
+    decodeChar: null,
+    autoDecode: null,
+    scanning: false,
+    parseAll: false,
     connected: false,
     polling: false,
     repeatRunning: false,
-    parserRest: new Uint8Array(0),
+    restByChar: new Map(),
     rxText: '',
     log: [],
     diagLines: [],
@@ -191,6 +219,41 @@
     }
     if (submitted === NORDIC_UART) return 'Nordic UART';
     return '';
+  }
+
+  function charLabel(uuid) {
+    return CHAR_LABELS[shortUuid(uuid)] || '';
+  }
+
+  /** "0xAE00/0xAE02" — the channel a byte came from or went to. */
+  function charSource(char) {
+    const service = state.serviceOf.get(char);
+    const svc = service ? shortUuid(service.uuid) : '?';
+    return svc + '/' + shortUuid(char.uuid);
+  }
+
+  function isWritable(entry) {
+    const p = entry.char.properties || {};
+    return !!(p.write || p.writeWithoutResponse);
+  }
+
+  function isNotify(entry) {
+    const p = entry.char.properties || {};
+    return !!(p.notify || p.indicate);
+  }
+
+  function readStored(key) {
+    try {
+      return localStorage.getItem(key) || '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function writeStored(key, value) {
+    try {
+      localStorage.setItem(key, value || '');
+    } catch (_) { }
   }
 
   function parseHex(text) {
@@ -337,7 +400,7 @@
       const server = await device.gatt.connect();
       state.server = server;
       state.connected = true;
-      state.parserRest = new Uint8Array(0);
+      state.restByChar.clear();
       state.rxText = '';
       setStatus('on', '已连接');
       el.btnDisconnect.disabled = false;
@@ -347,6 +410,7 @@
 
       await enumerate(server);
       await subscribeAll();
+      await probeAE10();
       updateStats();
     } catch (error) {
       if (error && error.name === 'NotFoundError') {
@@ -371,6 +435,7 @@
   function onDisconnected() {
     const wasConnected = state.connected;
     state.connected = false;
+    state.scanning = false;
     stopPoll();
     state.repeatRunning = false;
     el.btnRepeat.textContent = '开始重复';
@@ -411,11 +476,16 @@
     state.chars = [];
     state.charRows.clear();
     state.subButtons.clear();
+    state.serviceOf.clear();
     state.frameHistory = [];
+    state.restByChar.clear();
     state.autoChar = null;
     state.writeChar = null;
+    state.decodeChar = null;
+    state.autoDecode = null;
     el.servicesList.textContent = '';
     el.writeTarget.textContent = '';
+    el.decodeTarget.textContent = '';
 
     let services = [];
     try {
@@ -439,32 +509,74 @@
       el.servicesList.appendChild(renderService(service, chars));
     }
 
-    // Prefer the A1D service, then a write-with-response characteristic.
-    const candidates = state.chars.filter(function (c) {
-      const p = c.char.properties || {};
-      return p.write || p.writeWithoutResponse;
-    });
-    const preferred = candidates.find(function (c) {
-      return shortUuid(c.service.uuid) === '0x50FF' && c.char.properties.write;
-    }) || candidates.find(function (c) {
-      return shortUuid(c.service.uuid) === '0x50FF';
-    }) || candidates.find(function (c) {
-      return c.char.properties.write;
-    }) || candidates[0];
+    const writables = state.chars.filter(isWritable);
+    const notifies = state.chars.filter(isNotify);
 
-    if (preferred) {
-      state.autoChar = preferred.char;
-      state.writeChar = preferred.char;
-      addTargetOption(preferred);
-      el.writeTarget.value = preferred.char.uuid;
-    }
+    /* The A1D is a UART bridge: write to AE01, listen on AE02.  OLA's dex
+     * names exactly those two plus the CCCD, so they outrank everything.
+     * Only after that do we fall back to "a writeNR characteristic living in
+     * the same service as a notifier" and finally to any writable char.
+     * write-with-response used to win, which sent every frame to AE10 (the
+     * module's configuration register) and produced zero replies. */
+    const preferredWrite =
+      writables.find(function (c) { return shortUuid(c.char.uuid) === UART_WRITE_AE01; }) ||
+      writables.find(function (c) { return shortUuid(c.char.uuid) === ALT_WRITE_FF02; }) ||
+      writables.find(function (c) {
+        return c.char.properties.writeWithoutResponse &&
+          notifies.some(function (n) { return n.service === c.service; });
+      }) ||
+      writables.find(function (c) {
+        return notifies.some(function (n) { return n.service === c.service; });
+      }) ||
+      writables.find(function (c) { return shortUuid(c.service.uuid) === '0x50FF'; }) ||
+      writables.find(function (c) { return c.char.properties.write; }) ||
+      writables[0];
+
+    /* Remember what the user picked last time, but only apply it when the char
+     * is still present after reconnecting. */
+    const storedWrite = readStored('lbj.bleDebug.write');
+    const storedDecode = readStored('lbj.bleDebug.decode');
+    const explicitWrite = writables.find(function (c) {
+      return shortUuid(c.char.uuid) === storedWrite;
+    });
+    const chosenWrite = explicitWrite || preferredWrite;
+
+    const preferredNotify =
+      notifies.find(function (c) { return shortUuid(c.char.uuid) === UART_NOTIFY_AE02; }) ||
+      notifies.find(function (c) {
+        return chosenWrite && c.service === chosenWrite.service;
+      }) ||
+      notifies[0];
+    const explicitDecode = notifies.find(function (c) {
+      return shortUuid(c.char.uuid) === storedDecode;
+    });
+    const chosenDecode = explicitDecode || preferredNotify;
+
+    state.autoChar = preferredWrite ? preferredWrite.char : null;
+    state.writeChar = chosenWrite ? chosenWrite.char : null;
+    state.autoDecode = preferredNotify ? preferredNotify.char : null;
+    state.decodeChar = chosenDecode ? chosenDecode.char : null;
+
+    writables.forEach(addTargetOption);
+    notifies.forEach(addDecodeOption);
+    if (state.writeChar) el.writeTarget.value = state.writeChar.uuid;
+    if (state.decodeChar) el.decodeTarget.value = state.decodeChar.uuid;
 
     state.stats.chars = state.chars.length;
     if (!services.length) {
       diag('没有可访问的服务。把 nRF Connect 里看到的服务 UUID 填到“额外 UUID”后重连。');
-    } else if (!state.stats.has50ff) {
-      diag('注意：连接里没有 0x50FF。若这台是 A1D，确认它工作在透传模式；' +
-        '若不是，就把它真正使用的服务 UUID 填到“额外 UUID”后重连。');
+    }
+    if (state.chars.length) {
+      const describeChannel = function (char) {
+        if (!char) return '无';
+        const label = charLabel(char.uuid);
+        return charSource(char) + (label ? ' · ' + label : '');
+      };
+      diag('写入通道：' + describeChannel(state.writeChar) +
+        '；解码通道：' + describeChannel(state.decodeChar));
+      if (!state.writeChar) {
+        diag('这台设备没有可写特征，只能读/订阅。');
+      }
     }
     updateStats();
   }
@@ -493,6 +605,7 @@
 
     chars.forEach(function (char) {
       state.chars.push({ service: service, char: char });
+      state.serviceOf.set(char, service);
       box.appendChild(renderChar(service, char));
     });
     return box;
@@ -507,6 +620,14 @@
     const name = document.createElement('code');
     name.textContent = shortUuid(char.uuid);
     line.appendChild(name);
+
+    const hint = charLabel(char.uuid);
+    if (hint) {
+      const span = document.createElement('span');
+      span.className = 'service-label';
+      span.textContent = hint;
+      line.appendChild(span);
+    }
 
     const p = char.properties || {};
     const badges = [];
@@ -543,6 +664,15 @@
       });
       actions.appendChild(btn);
       state.subButtons.set(char, btn);
+
+      const decodeBtn = document.createElement('button');
+      decodeBtn.type = 'button';
+      decodeBtn.className = 'mini';
+      decodeBtn.textContent = '用作解码';
+      decodeBtn.addEventListener('click', function () {
+        selectDecode({ service: service, char: char });
+      });
+      actions.appendChild(decodeBtn);
     }
     if (p.write || p.writeWithoutResponse) {
       const btn = document.createElement('button');
@@ -554,6 +684,8 @@
         el.autoWrite.checked = false;
         if (!targetOptionExists(char)) addTargetOption({ char: char, service: service });
         el.writeTarget.value = char.uuid;
+        writeStored('lbj.bleDebug.write', shortUuid(char.uuid));
+        diag('写入通道改为 ' + charSource(char));
       });
       actions.appendChild(btn);
       state.stats.writable++;
@@ -582,8 +714,34 @@
     const option = document.createElement('option');
     option.value = entry.char.uuid;
     option.textContent = shortUuid(entry.service.uuid) + ' / ' +
-      shortUuid(entry.char.uuid);
+      shortUuid(entry.char.uuid) +
+      (charLabel(entry.char.uuid) ? ' · ' + charLabel(entry.char.uuid) : '');
     el.writeTarget.appendChild(option);
+  }
+
+  function decodeOptionExists(char) {
+    return Array.from(el.decodeTarget.options).some(function (o) {
+      return o.value === char.uuid;
+    });
+  }
+
+  function addDecodeOption(entry) {
+    if (decodeOptionExists(entry.char)) return;
+    const option = document.createElement('option');
+    option.value = entry.char.uuid;
+    option.textContent = shortUuid(entry.service.uuid) + ' / ' +
+      shortUuid(entry.char.uuid) +
+      (charLabel(entry.char.uuid) ? ' · ' + charLabel(entry.char.uuid) : '');
+    el.decodeTarget.appendChild(option);
+  }
+
+  function selectDecode(entry) {
+    state.decodeChar = entry.char;
+    state.restByChar.clear();
+    if (!decodeOptionExists(entry.char)) addDecodeOption(entry);
+    el.decodeTarget.value = entry.char.uuid;
+    writeStored('lbj.bleDebug.decode', shortUuid(entry.char.uuid));
+    diag('解码通道改为 ' + charSource(entry.char));
   }
 
   async function readChar(char, valueEl) {
@@ -642,6 +800,27 @@
     diag('已订阅 ' + state.subs.size + ' 个通知特征');
   }
 
+  /* The A1D's 0xAE10 is read/write and usually holds module text (name, baud
+   * or build id).  Read it once: it costs nothing and may answer the baud
+   * question without a single frame reaching the radio. */
+  async function probeAE10() {
+    const target = state.chars.find(function (c) {
+      return shortUuid(c.char.uuid) === '0xAE10' && c.char.properties.read;
+    });
+    if (!target) return;
+    try {
+      const view = await target.char.readValue();
+      const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+      const text = ascii(bytes);
+      log('RX', charSource(target.char), bytes,
+        'AE10 配置' + (text.replace(/\./g, '').length ? ' · ' + text : ''));
+      const readable = text.replace(/\./g, '').replace(/\\r|\\n/g, ' ').trim();
+      if (readable) diag('AE10 可读内容：' + readable);
+    } catch (error) {
+      diag('读取 AE10 失败：' + error.message);
+    }
+  }
+
   /* ------------------------------ RX ---------------------------------- */
 
   function onRx(char, bytes, source) {
@@ -657,24 +836,29 @@
     }
     if (state.rxText.length > 4000) state.rxText = state.rxText.slice(-4000);
 
-    log('RX', source || '', bytes);
-    parseRx(bytes);
+    const from = source || (char ? charSource(char) : '');
+    const decoded = state.parseAll || !state.decodeChar || char === state.decodeChar;
+    log('RX', from, bytes, decoded ? '' : '非解码通道');
+    if (decoded) parseRx(bytes, char);
     updateStats();
   }
 
-  function parseRx(bytes) {
-    const merged = concat(state.parserRest, bytes);
+  function parseRx(bytes, char) {
+    const key = char || 'shared';
+    const rest = state.restByChar.get(key) || new Uint8Array(0);
+    const merged = concat(rest, bytes);
     const result = VCP.parseFrames(merged);
-    state.parserRest = result.rest;
+    state.restByChar.set(key, result.rest);
     result.frames.forEach(function (frame) {
       state.stats.frames++;
       frame.at = Date.now();
+      frame.from = char ? charSource(char) : '';
       state.stats.lastFrame = frame;
-      state.frameHistory.push({ cmd: frame.cmd, at: frame.at });
+      state.frameHistory.push(frame);
       if (state.frameHistory.length > 100) state.frameHistory.shift();
       const note = VCP.describe(frame) + ' · body ' +
         (frame.body.length ? hex(frame.body) : '(空)');
-      log('VCP', '', frame.raw, note);
+      log('VCP', frame.from, frame.raw, note);
     });
   }
 
@@ -715,7 +899,7 @@
     state.stats.txBytes += bytes.length;
     state.stats.txN++;
     const how = await writeTo(char, bytes);
-    log('TX', shortUuid(char.uuid), bytes,
+    log('TX', charSource(char), bytes,
       (note ? note : '') + (quiet ? '' : (how === 'writeNR' ? ' · 无响应写' : '')), quiet);
     updateStats();
   }
@@ -810,6 +994,83 @@
     return true;
   }
 
+  /* Send the same probe to every writable characteristic and see which one
+   * wakes the radio.  Read-only frames only: 0x0740 never changes state.
+   * Results are grouped per write channel with the notifier that answered. */
+  async function scanChannels() {
+    if (!requireLink()) return;
+    if (state.scanning) { diag('扫描已经在跑'); return; }
+    stopPoll();
+    diagClear();
+    state.scanning = true;
+    diag('== 通道扫描 ==');
+    diag('对每个写口发 2×0x0740 + 1×0x0514；期间所有通知通道都参与解码。');
+
+    const writables = state.chars.filter(isWritable);
+    const savedDecode = state.decodeChar;
+    const savedParseAll = state.parseAll;
+    state.parseAll = true;
+    const summary = [];
+
+    for (let i = 0; i < writables.length; i++) {
+      const entry = writables[i];
+      state.restByChar.clear();
+      const t0 = Date.now();
+      const rx0 = state.stats.rxBytes;
+      let writeError = '';
+      try {
+        await writeTo(entry.char, VCP.makeMonitorPoll());
+        await sleep(250);
+        await writeTo(entry.char, VCP.makeMonitorPoll());
+        await sleep(250);
+        await writeTo(entry.char, VCP.makeDevInfo());
+        await sleep(750);
+      } catch (error) {
+        writeError = error.message;
+      }
+
+      const frames = state.frameHistory.filter(function (f) { return f.at >= t0; });
+      const rxBytes = state.stats.rxBytes - rx0;
+      const line = charSource(entry.char) + ' ' + charLabel(entry.char.uuid);
+      if (writeError) {
+        summary.push(line + ' → 写入失败：' + writeError);
+        diag(summary[summary.length - 1]);
+        continue;
+      }
+      if (frames.length) {
+        const byChannel = new Map();
+        frames.forEach(function (f) {
+          const key = (f.from || '?') + ' ' + VCP.describe(f);
+          byChannel.set(key, (byChannel.get(key) || 0) + 1);
+        });
+        summary.push(line + ' → ' + frames.length + ' 帧');
+        diag(summary[summary.length - 1]);
+        byChannel.forEach(function (count, key) {
+          diag('    ' + key + (count > 1 ? ' ×' + count : ''));
+        });
+      } else if (rxBytes > 0) {
+        summary.push(line + ' → 收 ' + rxBytes + ' B，无 VCP 帧（疑似波特率不符/非透传）');
+        diag(summary[summary.length - 1]);
+      } else {
+        summary.push(line + ' → 无任何回包');
+        diag(summary[summary.length - 1]);
+      }
+    }
+
+    state.parseAll = savedParseAll;
+    state.decodeChar = savedDecode;
+    state.scanning = false;
+
+    const anyFrames = summary.some(function (l) { return /→ \d+ 帧/.test(l); });
+    if (anyFrames) {
+      diag('结论：上面标“帧”的写口就是数据口；把它设为写入通道即可。');
+    } else if (summary.some(function (l) { return /疑似波特率/.test(l); })) {
+      diag('结论：通道是通的，但回包不是 VCP —— 优先怀疑 A1D 侧 9600 vs K1 侧 38400。');
+    } else {
+      diag('结论：所有写口都没声音。再试“宝峰 PROGRAM”，或先确认 K 头接好、电台开机。');
+    }
+  }
+
   async function testVcp() {
     if (!requireLink()) return;
     stopPoll();
@@ -851,17 +1112,19 @@
     const gotFrames = state.stats.frames - frames0;
     const gotNotifies = state.stats.rxN - rx0;
     if (gotPoll) {
-      diag('结论：A1D 在 38400 下可以透传，能直接接入 App。');
+      diag('结论：这条通道在 38400 下可以透传，能直接接入 App。');
+      diag('写入通道：' + (state.writeChar ? charSource(state.writeChar) : '?') +
+        '；解码通道：' + (state.decodeChar ? charSource(state.decodeChar) : '?'));
     } else if (gotFrames > 0) {
       diag('结论：收到 VCP 帧但不是 0x0741；固件可能不支持 RAIL 监视。');
     } else if (gotNotifies > 0) {
-      diag('结论：有回包但不是 VCP 帧，适配器可能带自己的封装/协议层。');
-      diag('把上面的 RX 日志发我，我按实际帧头适配。');
+      diag('结论：有回包但不是 VCP 帧。先看“通道扫描”，确认 0x0740 是不是写错了口；');
+      diag('若扫描也这样，适配器可能带自己的封装，或两边波特率不一致（9600/38400）。');
     } else {
-      diag('结论：完全无回包。');
-      diag('可能 1：适配器 UART 是 9600（OLA 文档），K1 是 38400；');
-      diag('可能 2：适配器不是透传，只认宝峰 CPS 的 PROGRAM 握手；');
-      diag('可能 3：K 头没有接好 / 电台没开机 / 电台不在监视模式。');
+      diag('结论：这条写口完全无回包。');
+      diag('先点“通道扫描”，它会分别试 AE01 / FF02 / AE10；');
+      diag('若所有口都没声音：适配器 UART 可能是 9600（OLA 文档），K1 是 38400；');
+      diag('也可能它不是透传，只认宝峰 CPS 的 PROGRAM 握手，或 K 头/电台没准备好。');
     }
   }
 
@@ -1042,6 +1305,26 @@
 
     el.writeTarget.addEventListener('change', function () {
       el.autoWrite.checked = false;
+      const found = state.chars.find(function (c) {
+        return c.char.uuid === el.writeTarget.value;
+      });
+      if (found) {
+        state.writeChar = found.char;
+        writeStored('lbj.bleDebug.write', shortUuid(found.char.uuid));
+        diag('写入通道改为 ' + charSource(found.char));
+      }
+    });
+
+    el.decodeTarget.addEventListener('change', function () {
+      const found = state.chars.find(function (c) {
+        return c.char.uuid === el.decodeTarget.value;
+      });
+      if (!found) return;
+      state.decodeChar = found.char;
+      state.restByChar.clear();
+      state.autoDecode = found.char;
+      writeStored('lbj.bleDebug.decode', shortUuid(found.char.uuid));
+      diag('解码通道改为 ' + charSource(found.char));
     });
 
     el.extraServices.value = readStoredExtra();
@@ -1052,6 +1335,7 @@
     });
 
     el.btnTestVcp.addEventListener('click', testVcp);
+    el.btnScan.addEventListener('click', scanChannels);
     el.btnTestAt.addEventListener('click', testAt);
     el.btnTestProgram.addEventListener('click', testProgram);
     el.btnListen.addEventListener('click', testListen);
@@ -1099,7 +1383,7 @@
     });
 
     updateStats();
-    diag('就绪。连接 A1D 后先点“VCP 38400 判定”。');
+    diag('就绪。连接 A1D 后先点“通道扫描”，再点“VCP 38400 判定”。');
   }
 
   init();
