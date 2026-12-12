@@ -486,7 +486,11 @@ tbody tr.flash { animation: flash-row 0.55s ease-in-out 2; }
 
 .raw-debug {
   grid-column: 1 / -1;
-  max-height: 240px;
+  max-height: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: hidden;
 }
 
 .raw-grid h3 {
@@ -544,13 +548,98 @@ canvas.wave {
   font-size: 11px;
 }
 
-pre#debug {
-  margin: 0;
-  color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  white-space: pre-wrap;
+.debug-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }
+
+.debug-head h3 {
+  margin: 0;
+}
+
+.debug-summary {
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.debug-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.debug-log {
+  flex: 1;
+  min-height: 120px;
+  overflow: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.ln {
+  display: flex;
+  gap: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ln-t {
+  flex: 0 0 auto;
+  color: var(--text-muted);
+}
+
+.ln-tag {
+  flex: 0 0 34px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ln-text {
+  flex: 1;
+  color: var(--text);
+}
+
+.ln-SYS .ln-tag { color: var(--error); }
+.ln-BAD .ln-tag { color: #d97706; }
+.ln-ING .ln-tag { color: var(--success); }
+.ln-POLL .ln-tag { color: var(--accent); }
+.ln-PUSH .ln-tag { color: var(--success); }
+.ln-empty { color: var(--text-secondary); }
+
+/* Every page folded into one card, oldest first, with its receive time. */
+.detail-raw {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.detail-raw h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.detail-raw .muted {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.raw-page {
+  display: grid;
+  grid-template-columns: 62px 88px 1fr;
+  gap: 6px;
+  padding: 2px 0;
+  font-size: 11px;
+  border-bottom: 1px dotted var(--border);
+}
+
+.rp-time { color: var(--text-secondary); }
+.rp-meta { color: var(--text-muted); }
+.rp-code { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 1100px) {
   .detail-cols { grid-template-columns: 1fr; overflow: auto; }

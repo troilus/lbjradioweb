@@ -95,8 +95,11 @@
     constructor(onMessage, options) {
       this.onMessage = onMessage;
       this.encrypted = !options || options.encrypted !== false;
+      this.onBad = options && options.onBad ? options.onBad : null;
       this.buf = [];
       this.dropped = 0;
+      this.bad = 0;
+      this.badRun = false;          /* one corruption = one counted frame  */
     }
 
     push(bytes) {
@@ -127,13 +130,37 @@
         if (b.length < 8) return;
         const len = b[2] | (b[3] << 8);
         const end = 6 + len;                 /* DC BA sits at end, end+1 */
+        /* A length field outside the protocol range means the AB CD sync was
+         * found inside a corrupted payload: waiting for that many bytes would
+         * stall the parser until the buffer grew to it. */
+        if (len < 4 || len > 512) {
+          if (!this.badRun) {
+            this.badRun = true;
+            this.bad++;
+            if (this.onBad) this.onBad({ len, head: b.slice(0, 16) });
+          }
+          b.splice(0, 1);
+          continue;
+        }
         if (b.length < end + 2) return;
 
         if (b[end] !== 0xDC || b[end + 1] !== 0xBA) {
           this.dropped++;
+          /* Byte loss on the wire (a busy-wait UART that skips a byte on TXE
+           * timeout): the length is still the radio's, the footer has shifted.
+           * Count it and show the head so the operator can tell this from a
+           * page the radio never sent.  The byte-by-byte rescan below can find
+           * several false AB CD syncs inside the same damage, so the counter
+           * only moves once until a good frame is parsed. */
+          if (!this.badRun) {
+            this.badRun = true;
+            this.bad++;
+            if (this.onBad) this.onBad({ len, head: b.slice(0, 16) });
+          }
           b.splice(0, 1);
           continue;
         }
+        this.badRun = false;
 
         const body = new Uint8Array(len);
         for (let i = 0; i < len; i++) {

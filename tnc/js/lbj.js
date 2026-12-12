@@ -472,6 +472,7 @@
       this.state = { sess: '', sessValid: false, pref: '' };
       this.nextId = 1;
       this.version = 0;
+      this.lastVerdict = '';
     }
 
     clear() {
@@ -482,10 +483,15 @@
     }
 
     upsert(m) {
-      if (!inLbj(m.addr)) return null;
+      this.lastVerdict = '';
+      if (!inLbj(m.addr)) {
+        this.lastVerdict = 'addr';
+        return null;
+      }
       const e = parseMsg(m, this.state);
       if (e.trainKey &&
           global.RailProtocol.blockedTrain(parseInt(e.trainKey, 10))) {
+        this.lastVerdict = 'blocked';
         const ent = this.entries.find((x) => !x.trainKey &&
                                           Math.abs(e.time - x.time) < 2000);
         if (ent) {
@@ -516,7 +522,10 @@
           for (let i = 0; i < 9; i++) if (m.bcd[i] === '?') bad++;
           keep = bad <= 2;
         }
-        if (!keep) return null;
+        if (!keep) {
+          this.lastVerdict = 'low';
+          return null;
+        }
       }
       /* The short half is remembered only after the gate, as in the resident:
        * a page that lost more than half its characters must not become the
@@ -549,6 +558,9 @@
       if (!ent) {
         ent = { id: this.nextId++, time: e.time, raw: [] };
         this.entries.push(ent);
+        this.lastVerdict = 'new';
+      } else {
+        this.lastVerdict = 'merge';
       }
 
       const keys = ['train', 'trainNo', 'trainKey', 'dir', 'speed', 'km', 'model',

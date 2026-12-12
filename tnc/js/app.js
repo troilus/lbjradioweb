@@ -21,6 +21,7 @@
     lastModeByte: 2,
     lastReport: null,
     lastReportMs: 0,
+    lastPollAt: 0,                  /* when the last 0x0740 was written      */
     lastSeq: null,
     lastMode: null,
     wantMode: null,                 /* mode the user asked for, unconfirmed */
@@ -46,6 +47,22 @@
   };
   state.lbj = new RailLbj.LbjDecoder(state.lbjStore);
   state.tdcs = new RailTdcs.TdcsDecoder(state.tdcsStore);
+
+  /* Receive log, same shape as the Android app's RailDebug panel.  The page
+   * used to print five summary lines, so "the radio never sent it" and "the
+   * wire lost a byte" looked identical. */
+  const RailLogApi = globalThis.RailLog || null;
+  const debugLog = RailLogApi ? RailLogApi.create() : {
+    body: () => false, ingest: () => {}, note: () => {}, pollSent: () => {},
+    bad: () => {}, countAddr: () => {}, clear: () => {}, entries: () => [],
+    summary: () => '', addrText: () => '', dump: () => '',
+    counters: { bodies: 0, records: 0, pushes: 0, polls: 0, empty: 0,
+                drops: 0, pollsSent: 0, bad: 0 },
+    lastBody: () => 0,
+  };
+  const describeLbj = (addr, bcd) => (RailLogApi
+    ? RailLogApi.describeLbj(addr, bcd)
+    : addr + ' ' + String(bcd || '').length + 'c');
 
   try {
     if (typeof localStorage !== 'undefined') {
@@ -160,6 +177,11 @@
       }
     }
   } catch (e) { /* corrupt store: start empty */ }
+
+  /* Older page loads kept one TDCS row per >500 ms report.  Fold them into the
+   * newest row before the "new card" baseline is taken, so restored data
+   * neither shows duplicates nor flashes. */
+  if (state.tdcsStore.coalesce) state.tdcsStore.coalesce();
 
   /* Restored entries are not "new": only a page that arrives after this load
    * flashes. */
@@ -336,6 +358,17 @@
     state.lastMode = f.mode;
     state.lastSeq = f.seq;
 
+    /* The legacy bit-stream mode has no per-page bodies, and logging every
+     * 9.4 Hz block would flush the ring in a minute.  Only the discontinuities
+     * are worth a line; the counters show the rest. */
+    if (f.gap || f.start || f.ovf) {
+      debugLog.note('位流 v' + f.version + ' seq ' + f.seq + ' ' +
+        (f.mode ? 'TDCS' : 'LBJ') + ' rssi ' + f.rssi + ' drops ' + f.drops +
+        (f.gap ? ' GAP' : '') + (f.start ? ' START' : '') +
+        (f.ovf ? ' OVF' : ''));
+      scheduleDebug();
+    }
+
     if (f.ovf) {
       state.overflows++;
       state.lbj.reset();
@@ -398,6 +431,8 @@
         ver += String.fromCharCode(ch);
       }
       state.fwVer = ver.trim();
+      debugLog.note('握手 0x0515 “' + state.fwVer + '”');
+      scheduleDebug();
       const usb = $('chip-usb');
       if (usb && state.link) {
         usb.textContent = linkLabel() + (state.fwVer ? ' ' + state.fwVer : '');
@@ -438,7 +473,41 @@
     if (state.rssiHistory.length > 120) state.rssiHistory.shift();
     scheduleRender();
 
-    for (const r of RailVcp.records(data, st.len)) onReport(r);
+    const records = RailVcp.records(data, st.len);
+    /* A 0x0741 that arrives while a poll is outstanding is its reply; one that
+     * arrives later came from the radio's own 10 ms push tick (v5.6.19).  The
+     * 150 ms window is the same one the Android app uses. */
+    const push = !(Date.now() - state.lastPollAt <= 150);
+    debugLog.body({
+      push, cmd: '0741', len: st.len, drops: st.drops, mode: st.mode,
+      rssi: st.rssi, recs: records.length,
+      descs: records.map((r) => (r.type === 'lbj'
+        ? describeLbj(r.addr, r.bcd)
+        : 'TDCS ' + r.frame.length + 'c')),
+    });
+    for (const r of records) {
+      if (r.type === 'lbj') debugLog.countAddr(r.addr);
+      onReport(r);
+    }
+    scheduleDebug();
+  }
+
+  /* What the page itself carried, before it is folded into a card: a detail
+   * page has no train number of its own, so the card's number must not be
+   * printed here or two cards look identical in the log. */
+  function lbjIngestText(r) {
+    const e = RailLbj.parseMsg({
+      addr: r.addr, func: r.func, bcd: r.bcd, len: r.len,
+      err: 0, cor: 0, time: 0, rssi: 0, tMs: 0,
+    }, { sess: '', sessValid: false, pref: '' });
+    const short = e.trainKey
+      ? '短 ' + e.trainKey + ' ' + e.speed + 'km/h ' + e.km
+      : '';
+    const detail = e.det
+      ? '详 ' + (e.pref || '无前缀') + (e.reg ? ' 车号' + e.reg : '')
+      : '';
+    if (e.det && e.merged) return short + ' | ' + detail;
+    return e.det ? detail : (short || 'raw ' + String(r.bcd || '').length + 'c');
   }
 
   function onReport(r) {
@@ -447,20 +516,38 @@
     state.lastReportMs = Date.now();
 
     if (r.type === 'lbj') {
-      state.lbjStore.upsert({
+      const beforeId = state.lbjStore.nextId;
+      const ent = state.lbjStore.upsert({
         addr: r.addr, func: r.func, bcd: r.bcd, len: r.len,
         err: 0, cor: 0, time: Date.now(), rssi: state.lastRssi,
         tMs: 0, wave: null,
       });
+      const verdict = ent
+        ? (ent.id === beforeId ? '新卡 #' : '并入 #') + ent.id
+        : state.lbjStore.lastVerdict === 'blocked'
+          ? '丢弃（军列）'
+          : state.lbjStore.lastVerdict === 'addr'
+            ? '不入表（非报告地址）'
+            : '丢弃（丢字过多）';
+      debugLog.ingest(lbjIngestText(r), verdict);
     } else if (r.type === 'tdcs') {
       const m = RailTdcs.parse(r.frame);
-      if (m && !RailProtocol.blockedTrain(m.trainNo)) {
+      if (!m) {
+        debugLog.ingest('TDCS ' + r.frame.length + 'c', '丢弃（CRC/格式）');
+      } else if (RailProtocol.blockedTrain(m.trainNo)) {
+        debugLog.ingest('TDCS ' + tdcsTrain(m), '丢弃（军列）');
+      } else {
         m.time = Date.now();
         m.rssi = state.lastRssi;
         m.tMs = 0;
         m.wave = null;
-        state.tdcsStore.upsert(m);
+        const beforeId = state.tdcsStore.nextId;
+        const ent = state.tdcsStore.upsert(m);
         state.tdcs.counters.frames++;
+        debugLog.ingest(
+          'TDCS ' + tdcsTrain(m) + ' ' + m.speed + 'km/h ' + fmtKm(m),
+          (ent.id === beforeId ? '新卡 #' : '并入 #') + ent.id
+        );
       }
     }
 
@@ -471,6 +558,7 @@
       scheduleTables();
       saveState();
     }
+    scheduleDebug();
   }
 
   function updateStatus(f) {
@@ -639,6 +727,43 @@
     state.lastNewLbj = newest;
   }
 
+  /* Every page that was folded into this card, oldest first, each with the
+   * moment the page arrived.  A 65-character merged page is split into its
+   * short (15) and detail (50) halves, both sharing the page's timestamp, the
+   * same way the Android card and the radio's own history show it. */
+  function rawPagesHtml(rows, kind) {
+    const list = (rows || []).slice()
+      .sort((a, b) => (a.time || 0) - (b.time || 0));
+    if (!list.length) return '';
+    let html = '<div class="detail-raw"><h4>原始报文 <span class="muted">' +
+      list.length + ' 页</span></h4>';
+    for (const p of list) {
+      if (kind === 'tdcs') {
+        html += '<div class="raw-page">' +
+          '<span class="rp-time mono">' + fmtTime(p.time) + '</span>' +
+          '<span class="rp-meta mono">' + p.speed + 'km/h ' +
+            esc(fmtKm(p)) + '</span>' +
+          '<span class="rp-code mono">' + rawHex(p.raw) + '</span>' +
+          '</div>';
+        continue;
+      }
+      const s = String(p.bcd || '');
+      const parts = s.length >= 65
+        ? [s.slice(0, 15), s.slice(s.length - 50)]
+        : [s];
+      parts.forEach((part, i) => {
+        html += '<div class="raw-page">' +
+          '<span class="rp-time mono">' + (i === 0 ? fmtTime(p.time) : '') +
+            '</span>' +
+          '<span class="rp-meta mono">' + p.addr + ' ' + s.length + 'c' +
+            '</span>' +
+          '<span class="rp-code mono">' + esc(part) + '</span>' +
+          '</div>';
+      });
+    }
+    return html + '</div>';
+  }
+
   function lbjFieldsHtml(e) {
     return `<h3>${esc(e.trainNo || '--')} ${esc(e.dir || '')} ${esc(lbjType(e))}</h3>` +
       '<dl>' +
@@ -656,7 +781,8 @@
       `<dt>原始 BCD</dt><dd class="mono">${esc(e.bcd || '')}</dd>` +
       `<dt>时间</dt><dd>${fmtDateTime(e.time)}</dd>` +
       `<dt>T+</dt><dd>${fmtT(e.tMs)}</dd>` +
-      '</dl>';
+      '</dl>' +
+      rawPagesHtml(e.raw, 'lbj');
   }
 
   function showLbjDetail(e) {
@@ -728,7 +854,10 @@
       `<dt>原始帧</dt><dd class="mono">${rawHex(e.raw)}</dd>` +
       `<dt>时间</dt><dd>${fmtDateTime(e.time)}</dd>` +
       `<dt>T+</dt><dd>${fmtT(e.tMs)}</dd>` +
-      '</dl>';
+      '</dl>' +
+      rawPagesHtml(state.tdcsStore.raw
+        .filter((x) => x.trainNo === e.trainNo)
+        .slice(0, 20), 'tdcs');
   }
 
   function showTdcsDetail(e) {
@@ -1015,38 +1144,61 @@
     paintWaves(box, rows);
   }
 
+  let debugPending = false;
+
+  /* The log updates on its own: an empty poll reply changes the counters but
+   * not a store version, so renderTables() would never run for it. */
+  function scheduleDebug() {
+    if (debugPending) return;
+    debugPending = true;
+    const raf = globalThis.requestAnimationFrame;
+    if (raf) raf(() => { debugPending = false; renderDebug(); });
+    else setTimeout(() => { debugPending = false; renderDebug(); }, 50);
+  }
+
+  /* A selection inside the log is being read or copied: leave the DOM alone
+   * until it is cleared, like scheduleTables() does for the tables. */
+  function debugSelected() {
+    if (typeof window === 'undefined' || !window.getSelection) return false;
+    const sel = window.getSelection();
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return false;
+    const node = sel.anchorNode;
+    const el = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!(el && el.closest && el.closest('#debug'));
+  }
+
   function renderDebug() {
-    const f = state.lastFrame;
-    const soft = (f && f.soft && f.soft[0]) ? 'soft' : 'hard';
-    let lines;
-    if (state.report) {
-      const r = state.lastReport;
-      lines = [
-        '固件推送模式：电台解码 → 0x0740 轮询（页面只解析）',
-        `reports ${state.reports}  ring drops ${state.drops}  ` +
-          `vcp dropped ${state.vcp ? state.vcp.dropped : 0} bytes`,
-        `LBJ pages ${state.lbj.counters.pages}  ` +
-          `TDCS frames ${state.tdcs.counters.frames}`,
-        r ? `last: ${r.type} ` + (r.type === 'lbj'
-          ? `${r.addr} func ${r.func} [${r.bcd}]`
-          : `${r.frame.length} B frame`) : 'no report yet',
-        `channel ${state.lastModeByte === 0 ? 'LBJ'
-          : state.lastModeByte === 1 ? 'TDCS' : '其它'}  ` +
-          `rssi ${state.lastRssi} dBm`,
-      ];
-    } else {
-      lines = [
-        `frames ${state.frames}  gaps ${state.gaps}  overflows ${state.overflows}`,
-        `parser dropped ${state.parser ? state.parser.dropped : 0} bytes`,
-        `LBJ pages ${state.lbj.counters.pages}  msgs ${state.lbj.counters.messages}  fixed ${state.lbj.counters.fixed}  bad ${state.lbj.counters.bad}`,
-        `TDCS frames ${state.tdcs.counters.frames}`,
-        f ? `last: v${f.version} seq ${f.seq} mode ${f.mode ? 'TDCS' : 'LBJ'} ` +
-            `nbits ${f.nbits.join('/')} ${soft} rssi ${f.rssi} drops ${f.drops}` +
-            `${f.gap ? ' GAP' : ''}${f.start ? ' START' : ''}` +
-            `${f.ovf ? ' OVF' : ''}${f.end ? ' END' : ''}` : 'no frame',
-      ];
+    const box = $('debug');
+    if (!box) return;
+    const c = debugLog.counters;
+    const last = debugLog.lastBody();
+    let text = '收 ' + c.bodies + '(推' + c.pushes + '/轮' + c.polls + ')' +
+      ' · 丢 ' + c.drops + ' · 已发 ' + c.pollsSent + ' · 坏帧 ' + c.bad +
+      ' · 最后 ' + (last ? fmtTime(last) : '--');
+    if (!state.report && state.frames > 0) {
+      text += ' · 位流 ' + state.frames + ' 帧 · 间隙 ' + state.gaps +
+        ' · 溢出 ' + state.overflows;
     }
-    $('debug').textContent = lines.join('\n');
+    const sum = $('debug-summary');
+    if (sum) sum.textContent = text;
+    if (debugSelected()) return;
+
+    const rows = debugLog.entries();
+    const nearBottom =
+      box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    if (!rows.length) {
+      box.innerHTML = '<div class="ln ln-empty">暂无数据。连接后这里会出现每一帧 ' +
+        '0x0741 和每条记录的判定结果。</div>';
+      return;
+    }
+    const stamp = RailLogApi ? RailLogApi.clock : fmtTime;
+    box.innerHTML = rows.map((l) =>
+      '<div class="ln ln-' + l.tag + '">' +
+      '<span class="ln-t">' + stamp(l.t) + '</span>' +
+      '<span class="ln-tag">' + l.tag + '</span>' +
+      '<span class="ln-text">' + esc(l.text) + '</span>' +
+      '</div>').join('');
+    if (nearBottom) box.scrollTop = box.scrollHeight;
   }
 
   function updateControls() {
@@ -1138,6 +1290,8 @@
   async function poll() {
     if (!state.connected || !state.report || pollBusy) return;
     pollBusy = true;
+    state.lastPollAt = Date.now();
+    debugLog.pollSent();
     try {
       await sendBytes(RailVcp.monitorPacket(state.encrypted));
     } catch (e) { /* next tick retries */ }
@@ -1171,8 +1325,18 @@
     if (state.legacy) state.legacy.push(bytes);
   }
 
+  function badFrameHandler(info) {
+    const head = (info.head || [])
+      .map((v) => v.toString(16).toUpperCase().padStart(2, '0'))
+      .join(' ');
+    debugLog.bad('len=' + info.len + ' ' + head);
+    scheduleDebug();
+  }
+
   function makeParsers() {
-    state.vcp = new RailVcp.Parser(onVcpMessage, { encrypted: state.encrypted });
+    state.vcp = new RailVcp.Parser(onVcpMessage, {
+      encrypted: state.encrypted, onBad: badFrameHandler,
+    });
     state.parser = new RailProtocol.Parser(onFrame);
     state.legacy = null;
   }
@@ -1199,6 +1363,9 @@
     setLinkButtons(true);
     updateControls();
     note('正在识别电台…');
+    debugLog.note('连接 ' + (link.kind === 'ble' ? 'BLE' : 'USB') +
+      (link.name && link.name !== link.kind ? ' · ' + link.name : ''));
+    scheduleDebug();
   }
 
   async function endSession(message) {
@@ -1238,6 +1405,8 @@
     setLinkButtons(false);
     updateControls();
     if (message) note(message);
+    debugLog.note('断开' + (message ? '：' + message : ''));
+    scheduleDebug();
   }
 
   /* Tell the resident firmware apart from the bit-pipe app.  The BLE attempt
@@ -1245,7 +1414,9 @@
    * channel is plain while our resident bridge uses the VCP XOR. */
   async function handshake(timeoutMs, encrypted) {
     state.encrypted = encrypted !== false;
-    state.vcp = new RailVcp.Parser(onVcpMessage, { encrypted: state.encrypted });
+    state.vcp = new RailVcp.Parser(onVcpMessage, {
+      encrypted: state.encrypted, onBad: badFrameHandler,
+    });
     const answered = awaitDevInfo(timeoutMs || 900);
     try {
       await sendBytes(RailVcp.devInfoPacket(state.encrypted));
@@ -1255,12 +1426,16 @@
     if (ok) {
       state.report = true;
       state.legacy = null;
+      debugLog.note('识别为常驻固件：0x0740 轮询' +
+        (state.fwVer ? ' · ' + state.fwVer : ''));
       startPolling();
       poll();
     } else {
       state.report = false;
       state.legacy = state.parser;
+      debugLog.note('识别为位流模式：0x0744');
     }
+    scheduleDebug();
     return ok;
   }
 
@@ -1459,6 +1634,26 @@
     if (ev.key === 'Escape' && state.detail.open) closeDetail();
   });
 
+  const debugCopyBtn = $('btn-debug-copy');
+  if (debugCopyBtn) {
+    debugCopyBtn.addEventListener('click', async () => {
+      const text = debugLog.dump();
+      try {
+        await navigator.clipboard.writeText(text);
+        note('调试日志已复制');
+      } catch (e) {
+        note('复制失败，请在日志里手动选择');
+      }
+    });
+  }
+  const debugClearBtn = $('btn-debug-clear');
+  if (debugClearBtn) {
+    debugClearBtn.addEventListener('click', () => {
+      debugLog.clear();
+      scheduleDebug();
+    });
+  }
+
   updateControls();
   render();
 
@@ -1478,5 +1673,6 @@
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
     openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
     trainKeyOf, ensureMapData, linkLabel, handshake, endSession,
+    debugLog, renderDebug, scheduleDebug,
   };
 })();

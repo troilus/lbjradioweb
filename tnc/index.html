@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LBJ固件伴侣</title>
-<link rel="stylesheet" href="css/app.css?v=14">
+<link rel="stylesheet" href="css/app.css?v=15">
 <meta http-equiv="cache-control" content="no-store">
 </head>
 <body>
@@ -86,8 +86,15 @@
         <div id="tdcs-raw" class="raw-list"></div>
       </div>
       <div class="raw-debug">
-        <h3>调试</h3>
-        <pre id="debug"></pre>
+        <div class="debug-head">
+          <h3>调试</h3>
+          <span id="debug-summary" class="mono debug-summary"></span>
+          <span class="debug-actions">
+            <button id="btn-debug-copy" class="btn mini" type="button">复制</button>
+            <button id="btn-debug-clear" class="btn mini" type="button">清空</button>
+          </span>
+        </div>
+        <div id="debug" class="debug-log"></div>
       </div>
     </div>
   </section>
@@ -122,15 +129,16 @@
   </section>
 </main>
 
-<script src="js/lbj_models.js?v=14"></script>
-<script src="js/protocol.js?v=14"></script>
-<script src="js/vcp.js?v=14"></script>
-<script src="js/ble.js?v=14"></script>
-<script src="js/geo_route.js?v=14"></script>
+<script src="js/lbj_models.js?v=15"></script>
+<script src="js/protocol.js?v=15"></script>
+<script src="js/vcp.js?v=15"></script>
+<script src="js/ble.js?v=15"></script>
+<script src="js/geo_route.js?v=15"></script>
 <script src="js/map.js?v=15"></script>
-<script src="js/train_type.js?v=14"></script>
-<script src="js/lbj.js?v=14"></script>
-<script src="js/tdcs.js?v=14"></script>
+<script src="js/train_type.js?v=15"></script>
+<script src="js/lbj.js?v=15"></script>
+<script src="js/tdcs.js?v=15"></script>
+<script src="js/rail_log.js?v=15"></script>
 <script src="js/app.js?v=16"></script>
 </body>
 </html>

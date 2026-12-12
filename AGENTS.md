@@ -29,6 +29,18 @@
 电台 CDC 忽略波特率，K 头写频线（CH340，38400）正好也是这个速度。K 头没有固件的
 主动 `0x0741` 推送，只有 `0x0740` 轮询，取到的页面相同。
 
+- **TDCS 合并**：一个车次号一张卡，不限时间（和 Android 一致）；最新一帧整帧覆盖
+  速度/公里标/车站等字段，车次种类只在新帧解出可打印字符时覆盖；`hits` 累加。
+  页面加载 localStorage 后先 `TdcsStore.coalesce()`，把旧版 500 ms 规则留下的
+  同车次重复行并到最新一行（保留最新 id，不触发新卡闪烁）。
+- **接收日志**（`tnc/js/rail_log.js`）：400 行环形缓冲，每行 `HH:mm:ss.SSS TAG 内容`；
+  0x0741 body 打 `POLL`/`PUSH`（按 150 ms 轮询窗口区分）和解码后的页内容，落表判定
+  打 `短/详 … -> 新卡 #3` / `并入 #3`；空轮询只计数不打印，避免 5 Hz 冲掉日志。
+  摘要常显 `收 N(推P/轮Q) · 丢 D · 已发 · 坏帧`，支持复制/清空。
+- **详情里的原始报文**：LBJ 详情列出该卡 `entry.raw` 的全部页（旧→新，65 字合并页
+  拆成短 15 + 详 50 两行、共用时间戳）；TDCS 详情列出 `tdcsStore.raw` 里同车次最近
+  20 帧的时间和速度/公里标。
+
 ## 固件归档
 
 `archive/` 下 K5/K6 V1 的 `k5lbj-*.bin` / `k5tdcs-*.bin` 一律发布 packed 镜像
@@ -61,7 +73,8 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
-显示版本和大小；没有 APK 时按钮置灰，iOS 按钮固定「敬请期待」。
+显示版本和大小；没有 APK 时按钮置灰。iOS 卡片写「仅支持侧载」，按钮固定
+「暂不提供下载」——不上架 App Store，也不在站内分发 IPA。
 
 ## 蓝牙调试台（/ble-debug）
 

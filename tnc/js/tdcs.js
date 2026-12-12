@@ -235,6 +235,22 @@
     }
   }
 
+  /* Four class letters from the frame.  A weak frame can leave fewer than two
+   * printable characters; merging must not blank out the good ones the card
+   * already has (the app keeps its old train class the same way). */
+  function clsOk(cls) {
+    if (!Array.isArray(cls)) return false;
+    let n = 0;
+    for (const c of cls) if (c >= 0x20 && c < 0x7F) n++;
+    return n >= 2;
+  }
+
+  function sameRaw(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+
   class TdcsStore {
     constructor() {
       this.entries = [];
@@ -250,28 +266,78 @@
       this.version = (this.version || 0) + 1;
     }
 
+    /* One card per train number, like the Android app: the radio repeats the
+     * same frame every time the train reports, and the old 500 ms window made
+     * each report start a new row (and only refreshed time/RSSI, leaving the
+     * speed and km post of the first frame on screen).  The newest frame now
+     * overwrites the card; a number that failed to decode (0) still gets its
+     * own row. */
     upsert(m) {
       const now = m.time;
-      const last = this.entries.find((x) => x.trainNo === m.trainNo &&
-        Math.abs(now - x.time) < 500);
-      if (last) {
-        last.time = now;
-        last.rssi = m.rssi;
-        last.tMs = m.tMs;
-        last.hits = (last.hits || 1) + 1;
-        this.version = (this.version || 0) + 1;
-        return last;
+      if (m.trainNo > 0) {
+        const last = this.entries.find((x) => x.trainNo === m.trainNo);
+        if (last) {
+          const cls = clsOk(m.cls) ? m.cls : last.cls;
+          Object.assign(last, m, {
+            cls, id: last.id, time: now, hits: (last.hits || 1) + 1,
+          });
+          this.version = (this.version || 0) + 1;
+          this.pushRaw(m, last);
+          return last;
+        }
       }
       const e = Object.assign({}, m);
       e.id = this.nextId++;
       e.time = now;
       e.hits = 1;
       this.entries.unshift(e);
-      this.raw.unshift(e);
+      this.pushRaw(m, e);
       if (this.entries.length > 500) this.entries.length = 500;
-      if (this.raw.length > 200) this.raw.length = 200;
       this.version = (this.version || 0) + 1;
       return e;
+    }
+
+    /* Raw tab: every *distinct* frame, even when it merged into an existing
+     * card.  Identical repeats are skipped (the Android card de-duplicates its
+     * raw pages the same way); a snapshot, not the entry itself, because the
+     * entry keeps being overwritten by newer frames. */
+    pushRaw(m, ent) {
+      const snap = Object.assign({}, m);
+      snap.id = ent.id;
+      snap.time = ent.time;
+      snap.hits = ent.hits;
+      const prev = this.raw[0];
+      if (prev && prev.trainNo === snap.trainNo && sameRaw(prev.raw, snap.raw)) {
+        return;
+      }
+      this.raw.unshift(snap);
+      if (this.raw.length > 200) this.raw.length = 200;
+    }
+
+    /* Older page loads (and the 500 ms rule) left several rows for one train
+     * in localStorage.  Fold them into the newest row on load, keeping its id
+     * so the "new card" flash stays off for restored data. */
+    coalesce() {
+      if (!this.entries.length) return 0;
+      const keep = [];
+      const seen = new Map();
+      const sorted = this.entries.slice()
+        .sort((a, b) => (b.time || 0) - (a.time || 0));
+      for (const e of sorted) {
+        const key = e.trainNo > 0 ? 'n' + e.trainNo : 'i' + e.id;
+        const first = seen.get(key);
+        if (!first) {
+          seen.set(key, e);
+          keep.push(e);
+          continue;
+        }
+        first.hits = (first.hits || 1) + (e.hits || 1);
+        if (!clsOk(first.cls) && clsOk(e.cls)) first.cls = e.cls;
+      }
+      const removed = this.entries.length - keep.length;
+      this.entries = keep;
+      if (removed) this.version = (this.version || 0) + 1;
+      return removed;
     }
   }
 
