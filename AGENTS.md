@@ -43,13 +43,21 @@
 
 ## APK 归档
 
-`archive/LBJCompanion-v0.0.1.apk` / `archive/LBJCompanion-v0.0.2.apk` /
-`archive/LBJCompanion-v0.0.3.apk` 是 Android「LBJ固件伴侣」的签名包（K1/K5 V3 走
-USB Type-C 直连或 K 头写频线，K10 Pro 可走蓝牙或 USB）。0.0.2 修了地图页原生
-AndroidView 盖住顶部三个标签的问题；0.0.3 加了 K 头写频线（CH340 / CP210x /
-FTDI / PL2303，38400 8N1）。文件名里的版本必须和 App 的 `versionName` 一致；
-升版本时新增文件，不要覆盖旧包。APK 在 `.gitattributes` 里按 binary 处理，
-避免 Git 做换行转换。
+`archive/LBJCompanion-v*.apk` 是 Android「LBJ固件伴侣」的签名包（K1/K5 V3 走
+USB Type-C 直连或 K 头写频线，K10 Pro 可走蓝牙或 USB）。文件名里的版本必须和
+App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。APK 在
+`.gitattributes` 里按 binary 处理，避免 Git 做换行转换。
+
+- 0.0.2：修地图页原生 AndroidView 盖住顶部三个标签。
+- 0.0.3：加 K 头写频线（CH340 / CP210x / FTDI / PL2303，38400 8N1）。
+- 0.0.4：接收调试日志、详情页借用车次、同车次合并修正。
+- 0.0.5：原始码带接收时刻、日志显示报文内容、卡片编号、重复 46105 合并、
+  地图瓦片内存/磁盘缓存（512 MB 上限，设置里可看大小并清理）。
+- 0.0.6：详情并入后卡片立即变「短+详」（合并改成换新对象，StateFlow 才会
+  发更新）；地图默认视野深两级、上限 20（z18 以上 overzoom）、瓦片域名
+  `wprd0x`；点有位置的卡片居中到该车最新定位并高亮；有手机定位时卡片显示
+  `距离 x.x km`；TDCS 按车次号永久合并（跨天），启动时清掉旧重复卡。
+  0.0.6 曾用同一版本号重编过一次（加入 TDCS 合并），以 archive 里的文件为准。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
