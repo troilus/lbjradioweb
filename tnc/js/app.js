@@ -182,6 +182,8 @@
    * newest row before the "new card" baseline is taken, so restored data
    * neither shows duplicates nor flashes. */
   if (state.tdcsStore.coalesce) state.tdcsStore.coalesce();
+  /* And drop LBJ rows that were only a filler short page ("C-----"). */
+  if (state.lbjStore.prune) state.lbjStore.prune();
 
   /* Restored entries are not "new": only a page that arrives after this load
    * flashes. */
@@ -528,7 +530,9 @@
           ? '丢弃（军列）'
           : state.lbjStore.lastVerdict === 'addr'
             ? '不入表（非报告地址）'
-            : '丢弃（丢字过多）';
+            : state.lbjStore.lastVerdict === 'empty'
+              ? '空页（无数据）'
+              : '丢弃（丢字过多）';
       debugLog.ingest(lbjIngestText(r), verdict);
     } else if (r.type === 'tdcs') {
       const m = RailTdcs.parse(r.frame);

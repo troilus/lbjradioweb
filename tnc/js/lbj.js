@@ -264,10 +264,14 @@
     return p;
   }
 
+  /* Only the digit cells of the train field.  A page whose payload is filler
+   * ("-----" = BCD nibble 13) must not become a train called "-----": the
+   * prefix is borrowed from the last detail page, so the row used to read
+   * "C-----" as if a train had been heard. */
   function digitsOf(s) {
     let o = '';
     for (let i = 0; i < s.length; i++) {
-      if (s[i] !== ' ') o += s[i];
+      if (s[i] >= '0' && s[i] <= '9') o += s[i];
     }
     return o;
   }
@@ -424,7 +428,7 @@
     if (have) {
       const digits = digitsOf(sb.slice(0, 6));
       e.trainKey = digits;
-      e.trainNo = (state.pref || '') + digits;
+      e.trainNo = digits ? (state.pref || '') + digits : '--';
       e.speed = putspd(sb.slice(6, 9));
       e.km = bcdpad(sb.slice(10, 15), 5) ? putkm(sb.slice(10, 15)) : '-';
       e.dir = m.func === 1 ? '下行' : m.func === 3 ? '上行' : '--';
@@ -482,6 +486,25 @@
       this.version = (this.version || 0) + 1;
     }
 
+    /* Older page loads created table rows for filler short pages ("C-----"):
+     * a page with no train digits, no registration and no speed/km has nothing
+     * to show.  Drop those rows on load; the raw list keeps the pages. */
+    prune() {
+      const before = this.entries.length;
+      this.entries = this.entries.filter((e) => {
+        if (e.det) return true;
+        if (/\d/.test(String(e.trainNo || ''))) return true;
+        if (e.reg) return true;
+        if (e.speed && e.speed !== '-') return true;
+        if (e.km && e.km !== '-') return true;
+        return false;
+      });
+      if (before !== this.entries.length) {
+        this.version = (this.version || 0) + 1;
+      }
+      return before - this.entries.length;
+    }
+
     upsert(m) {
       this.lastVerdict = '';
       if (!inLbj(m.addr)) {
@@ -527,10 +550,21 @@
           return null;
         }
       }
+      /* A short page whose payload is only filler ("----- --- -----") carries
+       * no train, speed or km post: BCH is fine, but there is nothing to show
+       * and nothing to merge.  Keep it in the raw list, not in the table (the
+       * table row used to appear as "C-----" with the prefix borrowed from an
+       * older detail page). */
+      if (!e.det && !e.trainKey && e.speed === '-' && e.km === '-') {
+        this.lastVerdict = 'empty';
+        return null;
+      }
       /* The short half is remembered only after the gate, as in the resident:
        * a page that lost more than half its characters must not become the
-       * next detail's train/speed/km. */
-      if ((m.addr === 1233999 || m.addr === 1234000) && m.bcd.length >= 15) {
+       * next detail's train/speed/km.  A filler page must not poison the
+       * session either. */
+      if ((m.addr === 1233999 || m.addr === 1234000) && m.bcd.length >= 15 &&
+          digitsOf(m.bcd.slice(0, 6))) {
         this.state.sess = m.bcd.slice(0, 15);
         this.state.sessValid = true;
       }
