@@ -77,6 +77,9 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   是 WGS-84，按每块瓦片中心转 GCJ-02 后绘制，和高德底图/列车点对齐；图层取到
   z19，超过后 overzoom；与底图共用 512 MB 瓦片缓存；开启时地图左下角显示
   `© OpenRailwayMap · © OpenStreetMap` 署名。
+  同日重编过一次（版本号仍 0.0.7）：先等高德瓦片加载完再下铁路、两层分开的
+  线程池与内存缓存、失败瓦片静默退避（修掉重画死循环导致的狂闪）、z<10 不加载
+  铁路——以 archive 里的文件为准。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
