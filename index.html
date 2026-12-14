@@ -1047,6 +1047,41 @@
                                aria-disabled="true" download>下载 APK</a>
                             <button type="button" class="btn companion-refresh" id="companionApkRefresh">刷新</button>
                         </div>
+                        <details class="companion-changelog">
+                            <summary>更新日志</summary>
+                            <div class="companion-changelog-body">
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
+                                        <strong>v0.0.8</strong>
+                                        <span>2026-12-13</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>地图文字更清楚：底图字号可在设置中调节（50%–150%），列车车次标签大小也能调（8–20sp）。</li>
+                                        <li>新增车次通知：只提醒解码完整的记录，可选“仅新车次”或每条完整记录都提醒。</li>
+                                        <li>卡片支持长按收藏，收藏的记录不会被“清空全部记录”删掉。</li>
+                                        <li>本人定位标记加大，地图上更容易找到自己。</li>
+                                        <li>新记录只在出现新车次时闪动，切换标签不再重复闪。</li>
+                                        <li>没有车次信息的记录统一归入“仅原始码”，默认隐藏。</li>
+                                    </ul>
+                                </div>
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
+                                        <strong>v0.0.7</strong>
+                                        <span>2026-12-12</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>地图叠加 <strong>OpenRailwayMap</strong> 铁路线路图层（轨道、信号等基础设施），默认开启，可在设置中关闭；OSM 的 WGS-84 坐标按瓦片转成 GCJ-02，与高德底图和列车点对齐。</li>
+                                        <li>先加载高德底图，再加载铁路图层；两层使用独立线程与内存缓存，铁路瓦片预取下一级，缩放更顺、不再抢底图的带宽。</li>
+                                        <li>修复铁路图层闪烁：瓦片按 256 px 解码、缓存加倍、失败静默退避，不再反复重画。</li>
+                                        <li>地图默认视野放大两级，最大 20 级（z18 以上放大显示）；底图瓦片源改为 wprd。</li>
+                                        <li>点击有位置的记录卡片：地图居中到该车最新定位并高亮；有手机定位时卡片显示“距离 x.x km”。</li>
+                                        <li>地图视图记忆：切换标签或重启 App 后回到上次的位置和缩放。</li>
+                                        <li>地图上的列车标记不再响应点击，避免误触。</li>
+                                        <li>调试日志默认关闭，可在“设置 → 显示调试日志”中开启。</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </details>
                     </section>
 
                     <section class="companion-card" aria-labelledby="companionWebTitle">
@@ -1061,6 +1096,32 @@
                                aria-disabled="true" download>下载 ZIP</a>
                             <button type="button" class="btn companion-refresh" id="companionZipRefresh">刷新</button>
                         </div>
+                        <details class="companion-changelog">
+                            <summary>更新日志</summary>
+                            <div class="companion-changelog-body">
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
+                                        <strong>v1.0.1</strong>
+                                        <span>2026-12-14</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>新增「连接蓝牙」：支持 K 头蓝牙透传适配器（BF_Writer CD22 等），电脑不用插 USB 线也能接收解码页。</li>
+                                        <li>用蓝牙前，把电台菜单 <strong>SERVICE → KENSPD</strong> 设成 9600；USB 直连不受影响。</li>
+                                        <li>蓝牙只在 Chrome / Edge 可用，Safari、Firefox、iOS 不支持 Web Bluetooth。</li>
+                                    </ul>
+                                </div>
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
+                                        <strong>v1.0.0</strong>
+                                        <span>2026-12-14</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>首个离线网页版：解压后双击 <code>index.html</code> 即用，车次与线路资料全部打包在本地。</li>
+                                        <li>USB 连接电台，接收并解码 LBJ / TDCS 页面；含接收日志、原始报文、地图与详情面板。</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </details>
                     </section>
 
                     <section class="companion-card" aria-labelledby="companionIosTitle">
@@ -1075,40 +1136,6 @@
                     </section>
 
                 </div>
-
-                <section class="companion-release" aria-labelledby="companionReleaseTitle">
-                    <h3 id="companionReleaseTitle">版本更新</h3>
-                    <div class="companion-release-item">
-                        <div class="companion-release-head">
-                            <strong>v0.0.8</strong>
-                            <span>2026-12-13</span>
-                        </div>
-                        <ul class="companion-release-list">
-                            <li>地图文字更清楚：底图字号可在设置中调节（50%–150%），列车车次标签大小也能调（8–20sp）。</li>
-                            <li>新增车次通知：只提醒解码完整的记录，可选“仅新车次”或每条完整记录都提醒。</li>
-                            <li>卡片支持长按收藏，收藏的记录不会被“清空全部记录”删掉。</li>
-                            <li>本人定位标记加大，地图上更容易找到自己。</li>
-                            <li>新记录只在出现新车次时闪动，切换标签不再重复闪。</li>
-                            <li>没有车次信息的记录统一归入“仅原始码”，默认隐藏。</li>
-                        </ul>
-                    </div>
-                    <div class="companion-release-item">
-                        <div class="companion-release-head">
-                            <strong>v0.0.7</strong>
-                            <span>2026-12-12</span>
-                        </div>
-                        <ul class="companion-release-list">
-                            <li>地图叠加 <strong>OpenRailwayMap</strong> 铁路线路图层（轨道、信号等基础设施），默认开启，可在设置中关闭；OSM 的 WGS-84 坐标按瓦片转成 GCJ-02，与高德底图和列车点对齐。</li>
-                            <li>先加载高德底图，再加载铁路图层；两层使用独立线程与内存缓存，铁路瓦片预取下一级，缩放更顺、不再抢底图的带宽。</li>
-                            <li>修复铁路图层闪烁：瓦片按 256 px 解码、缓存加倍、失败静默退避，不再反复重画。</li>
-                            <li>地图默认视野放大两级，最大 20 级（z18 以上放大显示）；底图瓦片源改为 wprd。</li>
-                            <li>点击有位置的记录卡片：地图居中到该车最新定位并高亮；有手机定位时卡片显示“距离 x.x km”。</li>
-                            <li>地图视图记忆：切换标签或重启 App 后回到上次的位置和缩放。</li>
-                            <li>地图上的列车标记不再响应点击，避免误触。</li>
-                            <li>调试日志默认关闭，可在“设置 → 显示调试日志”中开启。</li>
-                        </ul>
-                    </div>
-                </section>
 
                 <p class="companion-footnote">安卓 APK 取自在线归档目录 archive；下载后直接安装，用 USB 或蓝牙连接电台。</p>
             </div>

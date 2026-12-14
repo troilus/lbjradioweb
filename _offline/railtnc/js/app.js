@@ -338,6 +338,13 @@
     $('conn-note').textContent = msg || '';
   }
 
+  function sleep(ms) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(resolve, ms);
+      if (timer && timer.unref) timer.unref();
+    });
+  }
+
   function onFrame(f) {
     state.frames++;
     state.lastFrame = f;
@@ -452,6 +459,7 @@
       return;
     }
     if (msgType !== RailVcp.MSG_MONITOR_RESP) return;
+    replyArrived();
 
     const st = RailVcp.status(data);
     state.lastRssi = st.rssi;
@@ -478,8 +486,11 @@
     const records = RailVcp.records(data, st.len);
     /* A 0x0741 that arrives while a poll is outstanding is its reply; one that
      * arrives later came from the radio's own 10 ms push tick (v5.6.19).  The
-     * 150 ms window is the same one the Android app uses. */
-    const push = !(Date.now() - state.lastPollAt <= 150);
+     * 150 ms window is the same one the Android app uses.  A K-head bridge
+     * never pushes: everything it sends answers a poll, even when the 9600
+     * UART takes 158 ms to deliver a 152-byte reply. */
+    const khead = state.link && state.link.dialect === 'khead';
+    const push = khead ? false : !(Date.now() - state.lastPollAt <= 150);
     debugLog.body({
       push, cmd: '0741', len: st.len, drops: st.drops, mode: st.mode,
       rssi: st.rssi, recs: records.length,
@@ -1279,13 +1290,40 @@
   function stopPolling() {
     if (state.pollHandle) {
       clearInterval(state.pollHandle);
+      clearTimeout(state.pollHandle);
       state.pollHandle = null;
+    }
+    /* Release a poll still waiting for its reply, so a disconnect cannot
+     * leave the loop parked on a promise that never settles. */
+    if (pollReply) {
+      const done = pollReply;
+      pollReply = null;
+      done();
     }
   }
 
+  /* A K-head BLE bridge is a 9600 8N1 UART on the radio side: one 152-byte
+   * 0x0741 takes 158 ms, so the next poll must not overlap it.  The Android
+   * app's loop is "poll, wait up to 150 ms for the reply, pad the cycle to
+   * 200 ms"; USB keeps its plain 200 ms interval. */
   function startPolling() {
     stopPolling();
+    if (state.link && state.link.kind === 'ble') {
+      const timer = setTimeout(pollNext, 0);
+      if (timer && timer.unref) timer.unref();
+      state.pollHandle = timer;
+      return;
+    }
     const timer = setInterval(() => { poll(); }, 200);
+    if (timer && timer.unref) timer.unref();
+    state.pollHandle = timer;
+  }
+
+  async function pollNext() {
+    if (!state.connected || !state.report) return;
+    await poll();
+    if (!state.connected || !state.report) return;
+    const timer = setTimeout(pollNext, 0);
     if (timer && timer.unref) timer.unref();
     state.pollHandle = timer;
   }
@@ -1294,14 +1332,43 @@
    * a reply is read, so a missed reply (the VCP reply path drops one when the
    * IN endpoint is busy) costs latency, never a page. */
   let pollBusy = false;
+  let pollReply = null;             /* resolver waiting for this poll's 0x0741 */
+
+  function replyArrived() {
+    if (!pollReply) return;
+    const done = pollReply;
+    pollReply = null;
+    done();
+  }
+
+  function awaitPollReply(timeoutMs) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        pollReply = null;
+        resolve();
+      }, timeoutMs);
+      if (timer && timer.unref) timer.unref();
+      pollReply = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+    });
+  }
+
   async function poll() {
     if (!state.connected || !state.report || pollBusy) return;
     pollBusy = true;
-    state.lastPollAt = Date.now();
+    const started = Date.now();
+    state.lastPollAt = started;
     debugLog.pollSent();
     try {
       await sendBytes(RailVcp.monitorPacket(state.encrypted));
     } catch (e) { /* next tick retries */ }
+    if (state.link && state.link.kind === 'ble') {
+      await awaitPollReply(150);
+      const spent = Date.now() - started;
+      if (spent < 200) await sleep(200 - spent);
+    }
     pollBusy = false;
   }
 
@@ -1321,7 +1388,16 @@
 
   function linkLabel() {
     if (!state.link) return 'NO LINK';
-    return state.link.kind === 'ble' ? 'BLE' : 'USB';
+    if (state.link.kind !== 'ble') return 'USB';
+    if (state.link.dialect === 'khead') return 'BLE·K头';
+    if (state.link.dialect === 'k10') return 'BLE·K10';
+    return 'BLE';
+  }
+
+  /* "0000ff02-0000-1000-8000-00805f9b34fb" -> "0xFF02" for the debug log. */
+  function shortUuidText(uuid) {
+    const m = /^0{4}([0-9a-f]{4})-/i.exec(String(uuid || ''));
+    return m ? '0x' + m[1].toUpperCase() : String(uuid || '');
   }
 
   function feed(bytes) {
@@ -1370,8 +1446,22 @@
     setLinkButtons(true);
     updateControls();
     note('正在识别电台…');
-    debugLog.note('连接 ' + (link.kind === 'ble' ? 'BLE' : 'USB') +
+    debugLog.note('连接 ' + linkLabel() +
       (link.name && link.name !== link.kind ? ' · ' + link.name : ''));
+    if (link.kind === 'ble') {
+      const dialect = link.dialect === 'khead' ? 'K 头适配器'
+        : link.dialect === 'k10' ? 'K10 模块' : '通用透传';
+      debugLog.note('BLE 方言：' + dialect +
+        (link.writeUuid
+          ? ' · 写 ' + shortUuidText(link.writeUuid) +
+            ' / 通知 ' + shortUuidText(link.notifyUuid)
+          : ''));
+      if (link.dialect === 'khead') {
+        const baud = link.baud || 9600;
+        debugLog.note('模块串口 AE10 = ' + baud + '（连接时自动写入）；电台 KENSPD 需设为 ' +
+          baud + '；USB 直连不受影响');
+      }
+    }
     scheduleDebug();
   }
 
@@ -1545,7 +1635,14 @@
       if (state.link !== link) return;
     }
     if (ok) {
-      note('已连接（' + link.name + '）：电台解码，页面接收');
+      note('已连接（' + linkLabel() + '）：电台解码，页面接收');
+    } else if (link.dialect === 'khead') {
+      /* link.baud is the value read back from 0xAE10; null means the module has
+       * no readable register, so do not claim 9600 there. */
+      const baud = link.baud ? link.baud + ' 已设置' : '未读到';
+      note('蓝牙已连接（K 头适配器，模块串口 ' + baud +
+           '），但电台没有应答：确认 KENSPD 已设为 9600、' +
+           '适配器已插好；USB 直连不受影响。');
     } else {
       note('蓝牙已连接（' + link.name + '），但电台没有应答；' +
            '确认蓝牙 TNC 桥已打开。');

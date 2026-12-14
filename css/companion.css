@@ -165,19 +165,34 @@ a.companion-download[aria-disabled="true"] {
     color: var(--text-muted);
 }
 
-.companion-release {
-    margin-top: 18px;
-    padding: 16px 18px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface);
+/* Per-card changelog: each download card carries its own history, collapsed so
+ * the three columns stay the same height (the Android list is long). */
+.companion-changelog {
+    align-self: stretch;
+    margin-top: 2px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    font-size: 12.5px;
 }
 
-.companion-release h3 {
-    margin: 0 0 10px;
-    font-size: 15px;
-    font-weight: 700;
-    color: var(--text);
+.companion-changelog summary {
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+}
+
+.companion-changelog summary:hover { color: var(--text); }
+
+.companion-changelog[open] summary { margin-bottom: 10px; }
+
+.companion-changelog-body { margin-top: 0; }
+
+.companion-changelog code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+    font-size: 11.5px;
 }
 
 .companion-release-item + .companion-release-item { margin-top: 14px; }

@@ -40,6 +40,9 @@
   `_offline/version.txt`；ZIP 名必须是 `RAILTNC-offline-v<数字>...zip`，
   `js/catalog.js` 的 `parseOfflineZipName()` 只认这个形状，伴侣页从 archive 列表
   直接取最新一个，不额外花 API 请求。
+- 版本历史：`1.0.0` 是首个离线 ZIP（离线资料、接收日志、原始报文、TDCS 按车次
+  合并、USB 38400）；`1.0.1` 加「连接蓝牙」（K 头 BLE 适配器，见下一条）。归档里
+  旧 ZIP 保留，不覆盖。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
@@ -52,13 +55,27 @@
   TDCS 合并修正）；改页面只改 `_offline/railtnc/`，跑
   `node --test _offline/railtnc/js/*.test.js`。页面其余行为（TDCS 合并、接收日志、
   原始报文、填充短页）见固件仓库 AGENTS.md 的 RAIL TNC 一节。
+- **K 头蓝牙适配器**（BF_Writer CD22 等）：`js/ble.js` 选路顺序是 `0xFF12`（K10）→
+  `0xFF02` 写 / `0xFF01` indicate → 同服务 writeNR+notify → 同服务 write+notify →
+  回环 → 兜底，`AE10` 永不作为写口。`0xFF00` 里的 `AE01/AE02` 是 BLE 层回环；
+  **`AE10` 是模块串口波特率（小端 u32，单位 Hz，掉电保存）**，出厂/上电读出来是
+  `00 00 00 00`，**不是 9600**。Ola Radio APP（`com.aewt.app.friends`，`libapp.so`
+  里有 `写入波特率数据:`）每次连接都会先写它；不写这一步，适配器一个字节都不转发，
+  K1/5R/K5 全部 0 回包（2026-12 实测）。`ble.js` 的 `connect()` 现在若发现 `AE10`
+  就先写 `80 25 00 00`（= 9600，已是 9600 则不重写），`link.baud` 带回实际值。
+  BLE 轮询按 Android APP：发 `0x0740` → 最多等 150 ms 等这一包的 `0x0741` → 补足
+  200 ms；USB 仍是 200 ms `setInterval`。适配器电台侧串口默认 9600，所以电台
+  `KENSPD` 要设 9600（Web Bluetooth 本身没有波特率），失败提示只陈述这一可能。
+  注：UV-5R 不说 `0x0514`（它用 `50 BB FF 20 12 07 25` → `06`、`02` → `AA 30 76
+  04 00 05 20 DD`、`'S'/'X'` 读写），拿 `0x0514` 去敲 5R 拿到的 0 回包不算证据。
 
 - **TDCS 合并**：一个车次号一张卡，不限时间（和 Android 一致）；最新一帧整帧覆盖
   速度/公里标/车站等字段，车次种类只在新帧解出可打印字符时覆盖；`hits` 累加。
   页面加载 localStorage 后先 `TdcsStore.coalesce()`，把旧版 500 ms 规则留下的
   同车次重复行并到最新一行（保留最新 id，不触发新卡闪烁）。
 - **接收日志**（`_offline/railtnc/js/rail_log.js`）：400 行环形缓冲，每行 `HH:mm:ss.SSS TAG 内容`；
-  0x0741 body 打 `POLL`/`PUSH`（按 150 ms 轮询窗口区分）和解码后的页内容，落表判定
+  0x0741 body 打 `POLL`/`PUSH`（按 150 ms 轮询窗口区分；K 头适配器不推送，
+  一律 `POLL`）和解码后的页内容，落表判定
   打 `短/详 … -> 新卡 #3` / `并入 #3`；空轮询只计数不打印，避免 5 Hz 冲掉日志。
   摘要常显 `收 N(推P/轮Q) · 丢 D · 已发 · 坏帧`，支持复制/清空。
 - **详情里的原始报文**：LBJ 详情列出该卡 `entry.raw` 的全部页（旧→新，65 字合并页
@@ -123,6 +140,12 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 显示版本和大小；没有 APK 时按钮置灰。iOS 卡片写「仅支持侧载」，按钮固定
 「暂不提供下载」——不上架 App Store，也不在站内分发 IPA。
 
+更新日志按卡片分开：三张卡片各带自己的 `<details class="companion-changelog">`
+（安卓列 APK 版本、网页列 ZIP 版本、iOS 不列），默认折叠，`css/companion.css`
+的 `.companion-changelog` 保证三栏高度一致。原来页面下方那个统一的「版本更新」
+区块已删除，新增版本时直接往对应卡片的列表顶部加一项；安卓卡片只写 APK 的内容，
+不要把网页版的功能记到 APK 名下。
+
 ## 蓝牙调试台（/ble-debug）
 
 `ble-debug/` 是独立的 Web Bluetooth 调试页（`index.html` + `vcp.js` + `ble-debug.js`
@@ -131,18 +154,29 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 用途：验证宝峰 BF_Writer 这类 BLE 透传适配器能不能给 K1/K5 V3 当写频/监视链路。
 
 - **数据口是 `0xFF02`（writeNR，主机→电台）→ `0xFF01`（indicate，电台→主机）**，
-  实测打通：K1 在 9600 下发 `0x0740` 能收到完整 `0x0741`（117 B，含 RAIL 记录），
-  `0x0514` 回 `0x0515` + `BD8CKF v5.6.19`。UV-5R 上同样打通（宝峰 `protocol2`：
-  握手 `50 BB FF 20 12 07 25` → `06`，`02` → `AA 30 76 04 00 05 20 DD`）。
+  **但连接后必须先往 `0xAE10` 写模块串口波特率**（小端 u32，Hz；`80 25 00 00` =
+  9600）。实测打通：写完 9600，K1 在 KENSPD=9600 下 `0x0514` 回 `0x0515` +
+  `BD8CKF v5.6.20`；UV-5R 上 `50 BB FF 20 12 07 25` → `06`、`02` → `AA 30 76 04 00
+  05 20 DD`、`06` → `06`、`53 00 00 40` → `58 00 00 40` + 64 B EEPROM。写成
+  `00 C2 01 00`（115200）同一台 5R 立刻 0 回包，改回 9600 又通。
 - **`0xAE01/0xAE02` 是 BLE 层回环**：写什么原样回什么，8 B 和 244 B 的延迟都是
   ~15 ms（= 一个连接间隔），与长度无关。如果真是 UART，244 B 在 38400 下要 63 ms、
   在 9600 下要 254 ms。所以**回声不能证明任何数据到达电台**，早期“扫描到 3 帧就是
-  通了”的结论作废。`0xAE10` 是模块 4 字节配置寄存器（读出 `00 00 00 00`），
-  `0xAE04` 一直静默，`0xAE3A/AE3B/AE3C` 是第二组、未使用（AE3B 写握手只回 1 个 `FE`）。
-- `AE00/AE01/AE02` 这三个 UUID 出现在 AEWT「Friends」APK 的 dex 里，但它们属于
-  `com.jieli.jl_bt_ota`（杰理 OTA SDK，升级模块自身固件用），**不是电台数据通道**。
-  该 App 自己（Flutter + `read_write_radio` 插件）不硬编码任何 BLE 服务/特征 UUID，
-  是通用发现的；每型号的 `baudRate`（9600 / 115200）只对 USB 串口有意义。
+  通了”的结论作废。
+- **`0xAE10` 是模块串口波特率**（u32 LE，Hz，掉电保存）：读出 `00 00 00 00` 就是
+  没配过，不是 9600，这时模块不转发任何字节，K1/5R/K5 全部 0 回包。写
+  `80 25 00 00` 立刻恢复；写完读回校验。`0xAE04` 一直静默，`0xAE3A/AE3B/AE3C` 是
+  第二组、未使用（AE3B 写握手只回 1 个 `FE`）。
+- `AE00/AE01/AE02` 这三个 UUID 出现在 AEWT「Friends」APK（= Ola Radio，
+  `com.aewt.app.friends`）的 dex 里，属于 `com.jieli.jl_bt_ota`（杰理 OTA SDK），
+  **不是电台数据通道**。但 APP 的 Flutter 快照 `libapp.so` 里有 `ff02`/`ff01`/
+  `ae10`/`bf98`/`ffe0`/`ffe1` 字面量和 `写入波特率数据:`/`波特率的值为:`/
+  `波特率修改成功`/`写入波特率失败:`，`assets/jsons/model_config.json` 的"外置蓝牙
+  模块"表按机型给 `baudRate`（UV-5R 系列无、V12D/1901D 9600、5RH/PRO/K5PLUS
+  115200）——**这个 baudRate 就是它写进 `AE10` 的值**，之前"只对 USB 有意义"的
+  判断作废。APP 的机型表里没有 K1（有 BF-K5PLUS/BF-K7 等），协议表
+  `assets/jsons/all_protocols.json` 里 UV-5R 是 `50 BB FF 20 12 07 25` 那套，
+  `0x0514` 是 K1/K5 这套，两者别混。
 - 选路顺序：`FF02` → `AE01` → 同服务内 writeNR+notify → 同服务内有 notify →
   `0x50FF` → 任意 write → 第一个可写。早期版本让“带响应写”优先，结果全写进了
   `0xAE10`（模块配置寄存器），0x0740 自然没有回包。
@@ -156,8 +190,10 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   （CRC-16/0x8408、无 XOR、服务 0xFF12）不要喂给它。
 - 结论只陈述事实：收到 `0x0741` / `0x0515` 才说明链路通；没回包时分不清
   “波特率不对”“K 头没接好”，要按导出的日志判断，别在页面里猜一个结论。
-- 该适配器串口是 **9600**（宝峰 CPS 速率），K1/K5 原厂固件是 **38400**；要在 K1 上
-  用它必须让 K 头 UART 跑 9600（`App/driver/uart.c:102`，K1 仓库另有 9600 测试固件）。
+- 该适配器串口是 **9600**（宝峰 CPS 速率，用 `AE10` 设成 9600 才是），K1/K5 原厂
+  固件是 **38400**；要在 K1 上用它必须让 K 头 UART 跑 9600（菜单 `SERVICE → KENSPD`
+  选 9600，或 `App/driver/uart.c:102`）。两边对齐后 K1 实测 `0x0514` → `0x0515`
+  `BD8CKF v5.6.20`。
 
 ## 字库写入页
 
