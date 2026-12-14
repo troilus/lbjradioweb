@@ -1,14 +1,18 @@
-/* BLE debug console for Baofeng BLE dongles (A1D) and the K10's own BLE.
+/* BLE debug console for Baofeng BLE dongles (BF_Writer) and the K10's own BLE.
  *
  * Web Bluetooth can only see services listed at requestDevice() time, so the
  * list below is a superset of the known vendor UART services.
  *
- * The A1D's data pipe is the OLA pair: service 0xAE00 with characteristic
- * 0xAE01 (write without response) and 0xAE02 (notify); the same module can
- * expose it inside a 0xFF00 service together with 0xAE04/0xAE10/0xFF01/
- * 0xFF02.  OLA's dex only contains the AE00/AE01/AE02 strings and the CCCD,
- * so AE01/AE02 is the pair that actually carries the radio's UART.  Pick the
- * pair by characteristic UUID, never by the container service alone.
+ * A BF_Writer K-head dongle exposes service 0xFF00 with 0xFF02 (write without
+ * response, host -> radio) and 0xFF01 (indicate, radio -> host); that pair is
+ * the transparent UART and the only one that ever answers a radio command.
+ * 0xAE01/0xAE02 in the same service are a BLE-level loopback: the module
+ * returns every write byte-identical in ~15 ms no matter the length, so a
+ * reply there proves nothing.  0xAE10 is the module's 4-byte config register,
+ * 0xAE04 a second silent notifier, and 0xAE3A/0xAE3B/0xAE3C a second,
+ * unused pair.  The AE00/AE01/AE02 UUIDs in the AEWT/Ola dex come from
+ * com.jieli.jl_bt_ota (the module's own firmware-update SDK), not from the
+ * radio link.
  *
  * 0x50FF was an earlier guess and is not the transparent pipe.
  */
@@ -67,8 +71,9 @@
 
   const BASE = '-0000-1000-8000-00805f9b34fb';
   const KNOWN_SERVICES = [
-    [0xae00, '宝峰 A1D 数据口（OLA）'],
-    [0xff00, 'A1D 模块（AE01/AE02 等）'],
+    [0xae00, '杰理 OTA（模块固件升级）'],
+    [0xff00, 'BF_Writer 数据口（FF02/FF01）'],
+    [0xae3a, 'BF_Writer 第二组（AE3B/AE3C）'],
     [0x50ff, '旧假设，非 A1D 透传'],
     [0xff12, 'K10 固件 BLE'],
     [0xffe0, '常见透传 FFE0'],
@@ -91,19 +96,27 @@
    * table only so an already-granted service still prints a name. */
   const NEVER_REQUEST = new Set([0x1800, 0x1801]);
 
-  /* Characteristic UUIDs that carry the radio UART on the A1D (OLA's dex uses
-   * exactly these three): 0xAE01 host->radio, 0xAE02 radio->host. */
-  const UART_WRITE_AE01 = '0xAE01';
-  const UART_NOTIFY_AE02 = '0xAE02';
-  const ALT_WRITE_FF02 = '0xFF02';
+  /* The BF_Writer K-head bridge carries the radio UART on 0xFF02 (host ->
+   * radio, write without response) and 0xFF01 (radio -> host, indicate).
+   * 0xAE01/0xAE02 look like a data pair but are a pure BLE-level loopback:
+   * every write comes back byte-identical in ~15 ms regardless of length, so
+   * they never prove anything reached the radio.  (The AE00/AE01/AE02 UUIDs
+   * found in the AEWT/Ola dex belong to com.jieli.jl_bt_ota, the module's own
+   * firmware-update SDK, not to the radio link.) */
+  const UART_WRITE_FF02 = '0xFF02';
+  const UART_NOTIFY_FF01 = '0xFF01';
+  const LOOPBACK_WRITE_AE01 = '0xAE01';
+  const LOOPBACK_NOTIFY_AE02 = '0xAE02';
 
   const CHAR_LABELS = {
-    '0xAE01': '数据入口 writeNR',
-    '0xAE02': '数据出口 notify',
+    '0xFF02': '数据入口 writeNR',
+    '0xFF01': '数据出口 indicate',
+    '0xAE01': '回环测试 writeNR',
+    '0xAE02': '回环测试 notify',
     '0xAE04': '第二路 notify',
     '0xAE10': '模块配置 read/write',
-    '0xFF01': 'indicate',
-    '0xFF02': 'writeNR'
+    '0xAE3B': '第二组 writeNR',
+    '0xAE3C': '第二组 notify'
   };
 
   const state = {
@@ -512,15 +525,15 @@
     const writables = state.chars.filter(isWritable);
     const notifies = state.chars.filter(isNotify);
 
-    /* The A1D is a UART bridge: write to AE01, listen on AE02.  OLA's dex
-     * names exactly those two plus the CCCD, so they outrank everything.
-     * Only after that do we fall back to "a writeNR characteristic living in
-     * the same service as a notifier" and finally to any writable char.
-     * write-with-response used to win, which sent every frame to AE10 (the
-     * module's configuration register) and produced zero replies. */
+    /* The BF_Writer bridge is a UART pipe: write 0xFF02, listen on 0xFF01.
+     * 0xAE01/0xAE02 rank below it only as a last resort - they echo writes at
+     * BLE level and never carry the radio.  After that we fall back to "a
+     * writeNR characteristic living in the same service as a notifier" and
+     * finally to any writable char.  write-with-response used to win, which
+     * sent every frame to 0xAE10 (the module's configuration register). */
     const preferredWrite =
-      writables.find(function (c) { return shortUuid(c.char.uuid) === UART_WRITE_AE01; }) ||
-      writables.find(function (c) { return shortUuid(c.char.uuid) === ALT_WRITE_FF02; }) ||
+      writables.find(function (c) { return shortUuid(c.char.uuid) === UART_WRITE_FF02; }) ||
+      writables.find(function (c) { return shortUuid(c.char.uuid) === LOOPBACK_WRITE_AE01; }) ||
       writables.find(function (c) {
         return c.char.properties.writeWithoutResponse &&
           notifies.some(function (n) { return n.service === c.service; });
@@ -542,7 +555,8 @@
     const chosenWrite = explicitWrite || preferredWrite;
 
     const preferredNotify =
-      notifies.find(function (c) { return shortUuid(c.char.uuid) === UART_NOTIFY_AE02; }) ||
+      notifies.find(function (c) { return shortUuid(c.char.uuid) === UART_NOTIFY_FF01; }) ||
+      notifies.find(function (c) { return shortUuid(c.char.uuid) === LOOPBACK_NOTIFY_AE02; }) ||
       notifies.find(function (c) {
         return chosenWrite && c.service === chosenWrite.service;
       }) ||
@@ -800,7 +814,7 @@
     diag('已订阅 ' + state.subs.size + ' 个通知特征');
   }
 
-  /* The A1D's 0xAE10 is read/write and usually holds module text (name, baud
+  /* The module's 0xAE10 is read/write and usually holds module text (name, baud
    * or build id).  Read it once: it costs nothing and may answer the baud
    * question without a single frame reaching the radio. */
   async function probeAE10() {
@@ -1038,16 +1052,28 @@
         continue;
       }
       if (frames.length) {
+        /* A byte-identical mirror of what we just sent parses back as the
+         * command itself (0x0740/0x0514), so it is a loopback echo and must
+         * not count as "this port answers".  Only the +1 reply commands do. */
+        const echoes = frames.filter(function (f) {
+          return f.cmd === VCP.CMD_MONITOR || f.cmd === VCP.CMD_DEV_INFO;
+        });
+        const real = frames.filter(function (f) {
+          return f.cmd !== VCP.CMD_MONITOR && f.cmd !== VCP.CMD_DEV_INFO;
+        });
         const byChannel = new Map();
-        frames.forEach(function (f) {
+        real.forEach(function (f) {
           const key = (f.from || '?') + ' ' + VCP.describe(f);
           byChannel.set(key, (byChannel.get(key) || 0) + 1);
         });
-        summary.push(line + ' → ' + frames.length + ' 帧');
+        summary.push(line + ' → 回声 ' + echoes.length + ' / 真实回复 ' + real.length);
         diag(summary[summary.length - 1]);
         byChannel.forEach(function (count, key) {
           diag('    ' + key + (count > 1 ? ' ×' + count : ''));
         });
+        if (real.length === 0 && echoes.length) {
+          diag('    （只有回声：这是 BLE 层回环，数据没有到达电台）');
+        }
       } else if (rxBytes > 0) {
         summary.push(line + ' → 收 ' + rxBytes + ' B，无 VCP 帧（疑似波特率不符/非透传）');
         diag(summary[summary.length - 1]);
@@ -1061,11 +1087,14 @@
     state.decodeChar = savedDecode;
     state.scanning = false;
 
-    const anyFrames = summary.some(function (l) { return /→ \d+ 帧/.test(l); });
-    if (anyFrames) {
-      diag('结论：上面标“帧”的写口就是数据口；把它设为写入通道即可。');
+    const anyReal = summary.some(function (l) { return /真实回复 [1-9]/.test(l); });
+    const anyEcho = summary.some(function (l) { return /回声 [1-9]/.test(l); });
+    if (anyReal) {
+      diag('结论：标“真实回复”的写口就是数据口；把它设为写入通道即可。');
+    } else if (anyEcho) {
+      diag('结论：只有回声 —— 那个写口是模块内部的 BLE 回环（AE01/AE02 就是），不是电台链路。');
     } else if (summary.some(function (l) { return /疑似波特率/.test(l); })) {
-      diag('结论：通道是通的，但回包不是 VCP —— 优先怀疑 A1D 侧 9600 vs K1 侧 38400。');
+      diag('结论：通道是通的，但回包不是 VCP —— 优先怀疑两边波特率不一致（9600/38400）。');
     } else {
       diag('结论：所有写口都没声音。再试“宝峰 PROGRAM”，或先确认 K 头接好、电台开机。');
     }
@@ -1075,7 +1104,7 @@
     if (!requireLink()) return;
     stopPoll();
     diagClear();
-    diag('== VCP 38400 判定 ==');
+    diag('== VCP 判定 ==');
     diag('设备：' + (state.device && state.device.name ? state.device.name : 'BLE'));
 
     const rx0 = state.stats.rxN;
@@ -1112,19 +1141,19 @@
     const gotFrames = state.stats.frames - frames0;
     const gotNotifies = state.stats.rxN - rx0;
     if (gotPoll) {
-      diag('结论：这条通道在 38400 下可以透传，能直接接入 App。');
+      diag('结论：这条通道可以透传，能直接接入 App。');
       diag('写入通道：' + (state.writeChar ? charSource(state.writeChar) : '?') +
         '；解码通道：' + (state.decodeChar ? charSource(state.decodeChar) : '?'));
     } else if (gotFrames > 0) {
       diag('结论：收到 VCP 帧但不是 0x0741；固件可能不支持 RAIL 监视。');
     } else if (gotNotifies > 0) {
       diag('结论：有回包但不是 VCP 帧。先看“通道扫描”，确认 0x0740 是不是写错了口；');
-      diag('若扫描也这样，适配器可能带自己的封装，或两边波特率不一致（9600/38400）。');
+      diag('若扫描也这样，两边波特率可能不一致（9600/38400）。');
     } else {
       diag('结论：这条写口完全无回包。');
-      diag('先点“通道扫描”，它会分别试 AE01 / FF02 / AE10；');
-      diag('若所有口都没声音：适配器 UART 可能是 9600（OLA 文档），K1 是 38400；');
-      diag('也可能它不是透传，只认宝峰 CPS 的 PROGRAM 握手，或 K 头/电台没准备好。');
+      diag('先点“通道扫描”，它会分别试 FF02 / AE01 / AE3B / AE10；');
+      diag('BF_Writer 的数据口是 FF02→FF01；AE01/AE02 只是 BLE 层回环，不能用来判定。');
+      diag('若所有口都没声音：确认 K 头插好、电台开机，再看两边波特率（9600/38400）。');
     }
   }
 
@@ -1383,7 +1412,7 @@
     });
 
     updateStats();
-    diag('就绪。连接 A1D 后先点“通道扫描”，再点“VCP 38400 判定”。');
+    diag('就绪。连接适配器后先点“通道扫描”，再点“VCP 判定”。');
   }
 
   init();

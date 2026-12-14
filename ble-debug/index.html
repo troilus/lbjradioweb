@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="cache-control" content="no-store">
 <title>BLE 调试台 · LBJ Radio</title>
-<link rel="stylesheet" href="ble-debug.css?v=2">
+<link rel="stylesheet" href="ble-debug.css?v=3">
 </head>
 <body>
 
@@ -27,16 +27,17 @@
 <main>
 
   <section class="card">
-    <h2>1. 连接 A1D</h2>
+    <h2>1. 连接适配器</h2>
     <div class="row">
       <button type="button" class="btn primary" id="btnConnect">选择并连接蓝牙</button>
       <button type="button" class="btn" id="btnDisconnect" disabled>断开</button>
     </div>
     <p class="meta" id="devInfo">未选择设备</p>
     <p class="hint">
-      先断开其它 App（包括 LBJ固件伴侣）对这个适配器的占用。A1D 的数据口是
-      <code>AE01</code> 写、<code>AE02</code> 收（OLA 同款），页面会自动选中；
-      它可能挂在 <code>0xAE00</code> 或 <code>0xFF00</code> 服务下，按特征对认。
+      先断开其它 App（包括 LBJ固件伴侣）对这个适配器的占用。BF_Writer 的数据口是
+      <code>0xFF02</code> 写、<code>0xFF01</code> 收，页面会自动选中；
+      <code>AE01/AE02</code> 是模块内部的回环测试口（写什么原样回什么），
+      <strong>不能</strong>用来判断链路通不通。
     </p>
     <details>
       <summary>可选服务 / 额外 UUID</summary>
@@ -100,13 +101,14 @@
   <section class="card">
     <h2>4. 一键判定</h2>
     <p class="hint">
-      K1 的 K 头是 38400 8N1；OLA（A1D）文档里是 9600。先点“通道扫描”找出哪个
-      写口是数据口，再点“VCP 38400 判定”：收到 <code>0x0741</code> /
-      <code>0x0515</code> 就说明这条链路能用；只回乱码则基本是波特率不匹配。
+      BF_Writer K 头适配器的串口是 9600 8N1（宝峰 CPS 的速率）。先点“通道扫描”
+      确认 <code>FF02→FF01</code> 是真实数据口（只有回声不算），再点“VCP 判定”：
+      收到 <code>0x0741</code> / <code>0x0515</code> 就说明这条链路能用；
+      只回乱码则基本是波特率不匹配（K1 原厂固件是 38400）。
     </p>
     <div class="row wrap">
       <button type="button" class="btn primary" id="btnScan">通道扫描</button>
-      <button type="button" class="btn primary" id="btnTestVcp">VCP 38400 判定</button>
+      <button type="button" class="btn primary" id="btnTestVcp">VCP 判定</button>
       <button type="button" class="btn" id="btnTestAt">AT 探测</button>
       <button type="button" class="btn" id="btnTestProgram">宝峰 PROGRAM</button>
       <button type="button" class="btn" id="btnListen">被动监听 5 秒</button>
@@ -133,7 +135,7 @@
   </p>
 </main>
 
-<script src="vcp.js?v=2"></script>
-<script src="ble-debug.js?v=2"></script>
+<script src="vcp.js?v=3"></script>
+<script src="ble-debug.js?v=3"></script>
 </body>
 </html>
