@@ -29,11 +29,12 @@
 ## 离线网页版（RAIL TNC ZIP）
 
 页面源码在 `_offline/railtnc/`（`index.html` + `css/` + `js/`）。`_offline/` 以下划线
-开头，GitHub Pages 的 Jekyll 构建不下发，所以线上既没有入口也没有 URL；唯一分发物是
+开头，GitHub Pages 的 Jekyll 构建不下发（已实测 `/_offline/...` 与 `/tnc/` 都是 404），
+所以线上既没有入口也没有 URL；唯一分发物是
 `archive/RAILTNC-offline-v<版本>.zip`，从「LBJ固件伴侣APP」页下载。解压后双击
-`index.html` 即可：file:// 是安全上下文，Chrome/Edge 下 `navigator.serial` /
-`navigator.bluetooth` 都存在，Web Serial、Web Bluetooth、localStorage 都能用，
-不需要本地服务器。
+`index.html` 即可：file:// 是安全上下文，Edge/Chrome 下 `isSecureContext` 为真、
+`navigator.serial.getPorts()` 正常返回（不是 SecurityError）、
+`navigator.bluetooth.getAvailability()` 为 true，localStorage 也可写，不需要本地服务器。
 
 - 重打包：`python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810`。版本号在
   `_offline/version.txt`；ZIP 名必须是 `RAILTNC-offline-v<数字>...zip`，
