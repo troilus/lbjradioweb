@@ -709,6 +709,13 @@ window.UVSTUDIO_LOCALES.zh = {
   "guidePageNote": "<strong>提示：</strong>刷机前先备份校准；固件版与 APP 版二选一即可。",
 
   /* ── K5/K6 V1 TDCS 解码（旧版引导程序） ─────────────────────────────────── */
+  "deviceSwitchLabel": "\u673A\u578B",
+  "deviceK5V1": "K5/6 V1",
+  "deviceK1V3": "K1 \u00B7 K5/6 V3",
+  "deviceK10": "K10",
+  "deviceK5V1Title": "UV-K5/K6 V1",
+  "deviceK1V3Title": "UV-K1\u3001K5/K6 V3",
+  "deviceK10Title": "UV-K10",
   "studio_nav_k5tdcs": "K5/K6 V1 LBJ/TDCS 解码",
   "studio_nav_train_query": "运行列车查询",
   "studio_nav_companion": "LBJ固件伴侣APP",

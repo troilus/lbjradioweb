@@ -18,6 +18,13 @@
 
 本站是 GitHub Pages（`lbj.xanyi.eu.org`），从 `main` 分支根目录发布。改动只有 commit + push 到 `main` 后才会在线上生效，通常 1–2 分钟重建；验证线上效果前先确认已推送。
 
+## 顶栏机型开关
+
+顶栏主题按钮左边的三个按钮（`js/device-profiles.js` + `js/ui.js`）只过滤左栏入口：
+`k5v1` → 4 个铁路入口，`k1v3`（默认）→ 除 V1 解码外全部，`k10` → 3 个伴侣入口。
+选择存 `deviceProfile`；新增导航项必须写 `data-devices`，否则默认机型下不显示。
+隐藏项仍可直接用 `#route` 打开；切换机型时当前页若不可见，会跳到该机型第一个可见页。
+
 ## LBJ固件伴侣页面（/tnc）
 
 `tnc/` 是 LBJ固件伴侣网页（`index.html` + `css/` + `js/`），由左侧栏「LBJ固件伴侣」打开；

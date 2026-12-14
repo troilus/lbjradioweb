@@ -9,7 +9,7 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.24";
+    const VERSION = "0.25";
     const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "companion"];
 
     const serial = window.LBJSerial;
@@ -29,7 +29,17 @@
     const hamburgerBtn = document.getElementById("hamburgerMenu");
     const themeToggle = document.getElementById("themeToggle");
     const navItems = Array.from(document.querySelectorAll(".nav-item[data-route]"));
+    const deviceButtons = Array.from(document.querySelectorAll("#deviceSwitch [data-device]"));
+    const deviceItems = Array.from(document.querySelectorAll(".nav-item[data-devices]"));
     const infoBox = document.getElementById("infoBox");
+
+    /* Radio model switch in the top bar.  Each nav item lists the profiles it
+     * belongs to in data-devices; K5 V1 only gets the four railway entries,
+     * K10 only the three companion ones, K1/K5 V3 everything but the V1 tool. */
+    const profiles = window.UVToolsDeviceProfiles;
+    const DEFAULT_DEVICE = profiles.DEFAULT_DEVICE;
+    const DEVICE_KEY = "deviceProfile";
+    let deviceProfile = DEFAULT_DEVICE;
 
     const operationTranslationKeys = {
         "read-lbj-log": "studio_operation_read_lbj_log",
@@ -308,6 +318,46 @@
         applyRoute(route);
     }
 
+    // ---- Radio model switch -------------------------------------------------
+
+    function deviceVisible(item, profile) {
+        return profiles.visible(item.dataset.devices, profile);
+    }
+
+    function routeVisible(route) {
+        const item = deviceItems.find(element => element.dataset.route === route);
+        return !item || profiles.visible(item.dataset.devices, deviceProfile);
+    }
+
+    function firstVisibleRoute() {
+        const routes = deviceItems.map(element => ({
+            devices: element.dataset.devices,
+            route: element.dataset.route
+        }));
+        return profiles.firstRoute(routes, deviceProfile) || ROUTES[0];
+    }
+
+    function applyDeviceProfile(profile, options) {
+        const next = profiles.normalize(profile);
+        deviceProfile = next;
+        if (preferences) preferences.set(DEVICE_KEY, next);
+
+        deviceButtons.forEach(button => {
+            const selected = button.dataset.device === next;
+            button.setAttribute("aria-pressed", String(selected));
+        });
+        deviceItems.forEach(item => { item.hidden = !deviceVisible(item, next); });
+
+        if (options?.navigate && currentView && !routeVisible(currentView)) {
+            navigate(firstVisibleRoute());
+        }
+    }
+
+    deviceButtons.forEach(button => {
+        button.addEventListener("click", () =>
+            applyDeviceProfile(button.dataset.device, { navigate: true }));
+    });
+
     function onViewChange(listener) {
         viewListeners.add(listener);
         if (currentView) listener({ view: currentView, previous: null });
@@ -467,5 +517,9 @@
         controller
     };
 
-    applyRoute(normalizeRoute(location.hash), { force: true });
+    applyDeviceProfile(preferences ? preferences.get(DEVICE_KEY, DEFAULT_DEVICE) : DEFAULT_DEVICE);
+    const initialRoute = normalizeRoute(location.hash);
+    const visibleRoute = routeVisible(initialRoute) ? initialRoute : firstVisibleRoute();
+    if (visibleRoute !== initialRoute) navigate(visibleRoute, { replace: true });
+    else applyRoute(initialRoute, { force: true });
 })();

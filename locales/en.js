@@ -700,6 +700,13 @@ window.UVSTUDIO_LOCALES.en = {
   "guidePageNote": "<strong>提示：</strong>刷机前先备份校准；固件版与 APP 版二选一即可。",
 
   /* ── K5/K6 V1 TDCS decode (legacy bootloader) ───────────────────────────── */
+  "deviceSwitchLabel": "Radio model",
+  "deviceK5V1": "K5/6 V1",
+  "deviceK1V3": "K1 \u00B7 K5/6 V3",
+  "deviceK10": "K10",
+  "deviceK5V1Title": "UV-K5/K6 V1",
+  "deviceK1V3Title": "UV-K1, K5/K6 V3",
+  "deviceK10Title": "UV-K10",
   "studio_nav_k5tdcs": "K5/K6 V1 LBJ/TDCS decode",
   "studio_operation_flash_k5_firmware": "Flashing K5/K6 V1 firmware…",
   "pageScopeWarning": "This page is for UV-K1 and K5/K6 V3 radios.",
