@@ -13,6 +13,9 @@
 但 2026-11 实测本机全局 `http.proxy` 是 `127.0.0.1:10809`，走它推送会
 `OpenSSL SSL_connect: SSL_ERROR_SYSCALL`；直连反而能通，用
 `git -c http.proxy= -c https.proxy= push origin main`。推不通时先去掉代理再试一次。
+2026-12-14 反过来：直连报 `Recv failure: Connection was reset`，改用
+`git -c http.proxy=socks5h://127.0.0.1:10810 push origin main` 一次成功——两种形式
+都试一遍，别只信其中一种。
 
 ## 部署
 
