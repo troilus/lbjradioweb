@@ -109,6 +109,10 @@ USB Type-C 直连或 K 头写频线，K10 Pro 可走蓝牙或 USB）。文件名
 App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。APK 在
 `.gitattributes` 里按 binary 处理，避免 Git 做换行转换。
 
+`archive/LBJCompanion-latest.json` 是 App 内「检查更新」读取的清单：
+`{version, versionCode, published, url, notes[]}`；每次发版和 APK 一起更新，
+`url` 必须是 https，`versionCode` 要大于旧包，`notes` 是给用户看的条目。
+
 同目录的 `RAILTNC-offline-v*.zip` 是离线网页版（见上节），同样升版本时新增文件、
 不覆盖旧包；`*.zip` 也已在 `.gitattributes` 里标成 binary。
 
@@ -137,6 +141,10 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   卡片长按可收藏（星标），收藏不会被「清空全部记录」删掉，也不受 300 条上限
   影响；本人定位标记加大；新记录只在出现新车次时闪动，切换标签不再重闪；
   没有车次信息的记录归入「仅原始码」，默认隐藏——以 archive 里的文件为准。
+- 0.0.9：修复无车次号的短报文被误当成车次（`-----` 归入「仅原始码」并默认
+  隐藏，地图不再显示）；新增启动/手动「检查更新」和「交流反馈」；支持 K 头
+  蓝牙写频器（BF_Writer 等，AE10 自动写 9600，电台 KENSPD 设 9600）；卡片
+  时间显示年月日；设置页补充 KENSPD 提示。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
