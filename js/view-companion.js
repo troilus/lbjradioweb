@@ -1,8 +1,9 @@
 /* LBJ固件伴侣 APP 下载页.
  *
- * 安卓安装包放在 archive 根目录（与 .bin 固件同一个目录，文件名
- * LBJCompanion-v<版本>.apk），列表复用 catalog.js 的 archive listing 缓存，
- * 不会额外消耗 GitHub API 配额；iOS 版未上线，按钮保持置灰。
+ * 安卓安装包和离线网页版 ZIP 都放在 archive 根目录（与 .bin 固件同一个目录）：
+ * LBJCompanion-v<版本>.apk 和 RAILTNC-offline-v<版本>.zip。两个列表复用
+ * catalog.js 的 archive listing 缓存，只花一次 GitHub API 请求；iOS 版未上线，
+ * 按钮保持置灰。
  */
 ;(function () {
     "use strict";
@@ -16,6 +17,9 @@
     const link = document.getElementById("companionApkLink");
     const meta = document.getElementById("companionApkMeta");
     const refreshBtn = document.getElementById("companionApkRefresh");
+    const zipLink = document.getElementById("companionZipLink");
+    const zipMeta = document.getElementById("companionZipMeta");
+    const zipRefreshBtn = document.getElementById("companionZipRefresh");
 
     let loaded = false;
     let loading = false;
@@ -34,60 +38,82 @@
         return entry.name;
     }
 
-    function showDisabled(text, note) {
-        if (!link) return;
-        link.removeAttribute("href");
-        link.removeAttribute("download");
-        link.setAttribute("aria-disabled", "true");
-        link.textContent = text;
-        if (meta) meta.textContent = note;
+    function showDisabled(target, text, note) {
+        if (!target.link) return;
+        target.link.removeAttribute("href");
+        target.link.removeAttribute("download");
+        target.link.setAttribute("aria-disabled", "true");
+        target.link.textContent = text;
+        if (target.meta) target.meta.textContent = note;
     }
 
-    function showEntry(entry) {
-        if (!link) return;
-        link.href = entry.url;
-        link.setAttribute("download", entry.name);
-        link.removeAttribute("aria-disabled");
-        link.textContent = "下载 APK";
-        link.title = entry.name;
-        if (meta) {
+    function showEntry(target, entry, text) {
+        if (!target.link || !entry) return;
+        target.link.href = entry.url;
+        target.link.setAttribute("download", entry.name);
+        target.link.removeAttribute("aria-disabled");
+        target.link.textContent = text;
+        target.link.title = entry.name;
+        if (target.meta) {
             const size = formatSize(entry.size);
-            meta.textContent = [versionLabel(entry), size].filter(Boolean).join(" · ");
+            target.meta.textContent = [versionLabel(entry), size].filter(Boolean).join(" · ");
         }
     }
 
-    function render(result) {
+    const apkTarget = { link, meta };
+    const zipTarget = { link: zipLink, meta: zipMeta };
+
+    function renderApk(result) {
         const entries = Array.isArray(result?.entries) ? result.entries : [];
         if (entries.length) {
-            showEntry(entries[0]);
+            showEntry(apkTarget, entries[0], "下载 APK");
             return;
         }
         if (result?.error) {
-            showDisabled("APK 暂不可用", "读取归档失败，请点「刷新」重试");
+            showDisabled(apkTarget, "APK 暂不可用", "读取归档失败，请点「刷新」重试");
             return;
         }
-        showDisabled("APK 暂未上传", "等待上传 archive/LBJCompanion-v*.apk");
+        showDisabled(apkTarget, "APK 暂未上传", "等待上传 archive/LBJCompanion-v*.apk");
+    }
+
+    function renderZip(result) {
+        const entries = Array.isArray(result?.entries) ? result.entries : [];
+        if (entries.length) {
+            showEntry(zipTarget, entries[0], "下载 ZIP");
+            return;
+        }
+        if (result?.error) {
+            showDisabled(zipTarget, "ZIP 暂不可用", "读取归档失败，请点「刷新」重试");
+            return;
+        }
+        showDisabled(zipTarget, "ZIP 暂未上传", "等待上传 archive/RAILTNC-offline-v*.zip");
+    }
+
+    function setBusy(busy) {
+        for (const btn of [refreshBtn, zipRefreshBtn]) {
+            if (!btn) continue;
+            btn.disabled = busy;
+            btn.textContent = busy ? "刷新中…" : "刷新";
+        }
     }
 
     async function load(force) {
         if (loading) return;
         loading = true;
-        if (refreshBtn) {
-            refreshBtn.disabled = true;
-            refreshBtn.textContent = "刷新中…";
-        }
+        setBusy(true);
         try {
-            render(await catalog.loadApks({ force: Boolean(force) }));
+            /* loadOfflineZips() reuses the listing loadApks() just cached, so this
+             * stays a single GitHub API request. */
+            renderApk(await catalog.loadApks({ force: Boolean(force) }));
+            renderZip(await catalog.loadOfflineZips({ force: Boolean(force) }));
             loaded = true;
         } catch (error) {
-            console.warn("Companion APK listing failed:", error);
-            showDisabled("APK 暂不可用", "读取归档失败，请点「刷新」重试");
+            console.warn("Companion archive listing failed:", error);
+            showDisabled(apkTarget, "APK 暂不可用", "读取归档失败，请点「刷新」重试");
+            showDisabled(zipTarget, "ZIP 暂不可用", "读取归档失败，请点「刷新」重试");
         } finally {
             loading = false;
-            if (refreshBtn) {
-                refreshBtn.disabled = false;
-                refreshBtn.textContent = "刷新";
-            }
+            setBusy(false);
         }
     }
 
@@ -95,13 +121,14 @@
         if (detail.view === "companion" && !loaded) load(false);
     });
 
-    if (refreshBtn) {
-        refreshBtn.addEventListener("click", () => load(true));
+    for (const btn of [refreshBtn, zipRefreshBtn]) {
+        if (btn) btn.addEventListener("click", () => load(true));
     }
 
-    if (link) {
-        link.addEventListener("click", event => {
-            if (link.getAttribute("aria-disabled") === "true") event.preventDefault();
+    for (const target of [apkTarget, zipTarget]) {
+        if (!target.link) continue;
+        target.link.addEventListener("click", event => {
+            if (target.link.getAttribute("aria-disabled") === "true") event.preventDefault();
         });
     }
 })();

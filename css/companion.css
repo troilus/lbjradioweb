@@ -104,6 +104,28 @@
     color: var(--text-secondary);
 }
 
+.companion-icon-web {
+    background: color-mix(in oklab, #2f71f0 18%, transparent);
+    color: #2f71f0;
+}
+
+[data-theme="dark"] .companion-icon-web { color: #7aa7ff; }
+
+/* One-line pitch for the offline page; the card already carries the button. */
+.companion-note {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.companion-note code {
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: color-mix(in oklab, var(--text) 8%, transparent);
+    font-size: 11.5px;
+}
+
 .companion-meta {
     margin: 0;
     min-height: 17px;

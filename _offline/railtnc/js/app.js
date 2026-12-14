@@ -886,8 +886,11 @@
     if (state.mapData) return state.mapData;
     state.mapData = (async () => {
       if (globalThis.RailGeo && RailGeo.ready()) return;
-      await loadScript('https://cr.xanyi.eu.org/routes.js');
-      try { await loadScript('https://cr.xanyi.eu.org/meta.js'); }
+      /* Offline build: the tables ship inside the ZIP, nothing is fetched from
+       * the network.  They are plain `window.ROUTE_DATA = {...}` scripts, so a
+       * <script> tag works from file:// where fetch()/XHR would be blocked. */
+      await loadScript('data/routes.js');
+      try { await loadScript('data/meta.js'); }
       catch (e) { /* the route table alone is enough */ }
     })().catch((e) => {
       state.mapData = null;
@@ -1618,7 +1621,18 @@
       zoomIn: $('map-zoom-in'),
       zoomOut: $('map-zoom-out'),
       fitBtn: $('map-fit'),
+      /* Offline page: never touch the network unless the operator asks for it. */
+      tilesEnabled: false,
       onSelect: onMapSelect,
+    });
+  }
+  const mapOnline = $('map-online');
+  if (mapOnline) {
+    mapOnline.checked = false;
+    mapOnline.addEventListener('change', (ev) => {
+      if (!state.mapCtrl) return;
+      state.mapCtrl.setTiles(!!ev.target.checked);
+      if (ev.target.checked) note('正在加载在线地图（会向高德请求瓦片）');
     });
   }
   const showAll = $('show-all');

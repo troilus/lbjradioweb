@@ -172,3 +172,31 @@ test('findNewestFor matches the header name the radio reports', () => {
   assert.equal(catalog.findNewestFor(groups, 'LBJRX').version, '5.5.0');
   assert.equal(catalog.findNewestFor(groups, 'other'), null);
 });
+
+test('parseOfflineZipName reads the offline RAIL TNC archive name', () => {
+  const parsed = catalog.parseOfflineZipName('RAILTNC-offline-v1.0.0.zip');
+  assert.equal(parsed.name, 'RAILTNC-offline-v1.0.0.zip');
+  assert.equal(parsed.version, '1.0.0');
+  assert.equal(parsed.kind, 'zip');
+  assert.equal(parsed.suffix, '');
+  assert.equal(catalog.parseOfflineZipName('RAILTNC-offline-v1.1.0-beta.zip').suffix, '-beta');
+  assert.equal(catalog.parseOfflineZipName('archive.zip'), null);
+  assert.equal(catalog.parseOfflineZipName('LBJCompanion-v0.0.10.apk'), null);
+});
+
+test('categorizeOfflineZips keeps the newest ZIP and ignores other archive files', () => {
+  const entries = catalog.categorizeOfflineZips([
+    { name: 'RAILTNC-offline-v1.0.0.zip', size: 1763877 },
+    { name: 'RAILTNC-offline-v0.9.0.zip', size: 1700000 },
+    { name: 'LBJCompanion-v0.0.10.apk', size: 5400000 },
+    { name: 'LBJRADIO-font.v5.6.19-pa4.bin', size: 117504 }
+  ]);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].name, 'RAILTNC-offline-v1.0.0.zip');
+  assert.equal(entries[0].version, '1.0.0');
+  assert.equal(entries[0].size, 1763877);
+  assert.equal(entries[0].url, 'https://lbj.xanyi.eu.org/archive/RAILTNC-offline-v1.0.0.zip');
+  assert.equal(entries[1].version, '0.9.0');
+  assert.equal(catalog.isOfflineZipFile('railtnc-offline-v1.1.0.zip'), true);
+  assert.equal(catalog.isOfflineZipFile('archive.zip'), false);
+});

@@ -23,7 +23,7 @@
     }
 
     /* items: [{ devices: "k5v1 k1v3 k10", route: "companion" }, ...]
-     * Links without a route (train query, /tnc) are skipped. */
+     * Links without a route (train query) are skipped. */
     function firstRoute(items, profile) {
         const wanted = normalize(profile);
         const item = (items || []).find(entry =>

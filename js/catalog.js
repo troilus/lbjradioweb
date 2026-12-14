@@ -282,6 +282,45 @@
       .join('/');
   }
 
+  // The offline RAIL TNC page ships as archive/RAILTNC-offline-v<ver>.zip. The
+  // companion page lists it from the same archive listing the APK uses, so no
+  // extra GitHub API request is spent on it.
+  const OFFLINE_ZIP_PATTERN = /^railtnc-offline[-_.]v?(\d+(?:\.\d+)*)([-_.][a-z0-9]+)*\.zip$/i;
+
+  function isOfflineZipFile(name) {
+    return typeof name === 'string' && OFFLINE_ZIP_PATTERN.test(name);
+  }
+
+  function parseOfflineZipName(name) {
+    if (!isOfflineZipFile(name)) return null;
+    const match = String(name).match(OFFLINE_ZIP_PATTERN);
+    return {
+      name,
+      kind: 'zip',
+      base: 'RAILTNC-offline',
+      version: match[1],
+      suffix: match[2] || ''
+    };
+  }
+
+  function categorizeOfflineZips(files) {
+    return (Array.isArray(files) ? files : [])
+      .map(file => {
+        const parsed = parseOfflineZipName(file && file.name);
+        if (!parsed) return null;
+        return Object.assign(parsed, {
+          size: Number(file.size) || 0,
+          path: ARCHIVE_PATH + '/' + parsed.name,
+          url: downloadUrl(parsed.name)
+        });
+      })
+      .filter(Boolean)
+      .sort((a, b) => {
+        const delta = compareVersionDesc(a.version, b.version);
+        return delta !== 0 ? delta : a.name.localeCompare(b.name);
+      });
+  }
+
   function compareVersionDesc(a, b) {
     const left = String(a || '').split('.').map(Number);
     const right = String(b || '').split('.').map(Number);
@@ -491,6 +530,15 @@
     return Object.assign(result, { entries: categorizeApks(result.files) });
   }
 
+  // Same cached archive listing as loadApks(): one GitHub API call feeds both
+  // the APK button and the offline ZIP button.
+  async function loadOfflineZips(options) {
+    const result = await loadListing({
+      path: ARCHIVE_PATH, cacheKey: CACHE_FIRMWARE_KEY, force: options && options.force
+    });
+    return Object.assign(result, { entries: categorizeOfflineZips(result.files) });
+  }
+
   // Download an archive file (CORS is open on the Pages host). The API's `size`
   // is authoritative: Pages serves gzip, so Content-Length is not the real size.
   async function fetchBinary(url, expectedSize) {
@@ -520,11 +568,12 @@
     // pure helpers
     isFirmwareFile, isAppFile, splitVersionedName, parseFirmwareName, parseAppName,
     isApkFile, parseApkName, categorizeApks,
+    isOfflineZipFile, parseOfflineZipName, categorizeOfflineZips,
     categorizeFirmware, categorizeApps, groupEntries, downloadUrl, compareVersionDesc,
     isK5TdcsFile, parseK5TdcsVersion, categorizeK5Firmware,
     isK5LbjFile, parseK5LbjVersion,
     formatSize, formatEntryLabel, flatten, findEntry, findNewestFor,
     // runtime
-    loadFirmware, loadK5Firmware, loadApps, loadApks, fetchBinary, boot
+    loadFirmware, loadK5Firmware, loadApps, loadApks, loadOfflineZips, fetchBinary, boot
   };
 });

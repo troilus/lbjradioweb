@@ -103,6 +103,7 @@
     <header class="detail-head">
       <strong id="detail-title" class="detail-title">详情</strong>
       <label class="show-all"><input type="checkbox" id="show-all"> 显示所有车辆</label>
+      <label class="show-all" title="需要联网：勾选后浏览器会向高德请求地图瓦片"><input type="checkbox" id="map-online"> 加载在线地图</label>
       <button id="btn-detail-close" class="btn mini">收起</button>
     </header>
     <div class="detail-cols">
@@ -120,7 +121,7 @@
           <div id="map-tiles" class="map-tiles"></div>
           <svg id="map-overlay" class="map-overlay" preserveAspectRatio="none"></svg>
         </div>
-        <div class="map-note">圆点 = 该车次最新位置；点圆点在右侧看车次信息</div>
+        <div class="map-note">圆点 = 该车次最新位置；点圆点在右侧看车次信息。在线地图默认关闭，不联网时用坐标网格显示。</div>
       </section>
       <section class="dcol dcol-route">
         <div id="detail-route" class="detail"></div>

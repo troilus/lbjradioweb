@@ -98,7 +98,9 @@
 
     const ctrl = {
       enabled: false,
-      tileMode: true,
+      /* Offline builds start on the projected view: no tile request leaves the
+       * machine until the user ticks 加载在线地图. */
+      tileMode: opts.tilesEnabled !== false,
       z: 11,
       cx: 0, cy: 0,
       tracks: [],
@@ -249,10 +251,23 @@
       }
       renderTiles();
       renderOverlay();
+      if (opts.zoomIn) opts.zoomIn.disabled = !ctrl.tileMode;
+      if (opts.zoomOut) opts.zoomOut.disabled = !ctrl.tileMode;
       if (opts.status) {
         opts.status.textContent = ctrl.tileMode
-          ? '瓦片 z' + ctrl.z : '投影视图';
+          ? '瓦片 z' + ctrl.z : '离线底图';
       }
+    }
+
+    /* The 加载在线地图 checkbox: the projected view draws every fix on its own
+     * bounding box, so switching tiles back on has to re-fit the tile grid. */
+    function setTiles(on) {
+      const want = !!on;
+      if (want === ctrl.tileMode) return;
+      ctrl.tileMode = want;
+      ctrl.failures = 0;
+      if (want) fit();
+      render();
     }
 
     function zoom(delta) {
@@ -330,6 +345,7 @@
 
     ctrl.setData = setData;
     ctrl.show = show;
+    ctrl.setTiles = setTiles;
     ctrl.fit = () => { fit(); render(); };
     ctrl.zoom = zoom;
     ctrl.project = project;

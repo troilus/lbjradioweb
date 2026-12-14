@@ -21,26 +21,42 @@
 ## 顶栏机型开关
 
 顶栏主题按钮左边的三个按钮（`js/device-profiles.js` + `js/ui.js`）只过滤左栏入口：
-`k5v1` → 4 个铁路入口，`k1v3`（默认）→ 除 V1 解码外全部，`k10` → 3 个伴侣入口。
+`k5v1` → 3 个铁路入口，`k1v3`（默认）→ 除 V1 解码外全部（10 个），`k10` → 2 个
+（运行列车查询 + 伴侣 APP）。
 选择存 `deviceProfile`；新增导航项必须写 `data-devices`，否则默认机型下不显示。
 隐藏项仍可直接用 `#route` 打开；切换机型时当前页若不可见，会跳到该机型第一个可见页。
 
-## LBJ固件伴侣页面（/tnc）
+## 离线网页版（RAIL TNC ZIP）
 
-`tnc/` 是 LBJ固件伴侣网页（`index.html` + `css/` + `js/`），由左侧栏「LBJ固件伴侣」打开；
-车次/线路数据不在本站维护，页面运行时从 `https://cr.xanyi.eu.org/routes.js` / `meta.js`
-用 `<script>` 读取，所以 `tnc/` 下没有 `data/` 目录。页面不提供 CSV/JSON 导出，时钟在
-顶栏最左侧。详情在页面下半页三栏显示，地图默认只画点选的车，头栏勾选“显示所有车辆”才画全部；
-每车所有收到的位置按时间直线连接，旧点小且灰，最新点带标签。顶栏“连接 USB”左边是
-“连接蓝牙”（Web Bluetooth，K10），两种传输互斥，先断开再换。串口按 38400 打开：
-电台 CDC 忽略波特率，K 头写频线（CH340，38400）正好也是这个速度。K 头没有固件的
-主动 `0x0741` 推送，只有 `0x0740` 轮询，取到的页面相同。
+页面源码在 `_offline/railtnc/`（`index.html` + `css/` + `js/`）。`_offline/` 以下划线
+开头，GitHub Pages 的 Jekyll 构建不下发，所以线上既没有入口也没有 URL；唯一分发物是
+`archive/RAILTNC-offline-v<版本>.zip`，从「LBJ固件伴侣APP」页下载。解压后双击
+`index.html` 即可：file:// 是安全上下文，Chrome/Edge 下 `navigator.serial` /
+`navigator.bluetooth` 都存在，Web Serial、Web Bluetooth、localStorage 都能用，
+不需要本地服务器。
+
+- 重打包：`python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810`。版本号在
+  `_offline/version.txt`；ZIP 名必须是 `RAILTNC-offline-v<数字>...zip`，
+  `js/catalog.js` 的 `parseOfflineZipName()` 只认这个形状，伴侣页从 archive 列表
+  直接取最新一个，不额外花 API 请求。
+- 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
+  （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
+  `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
+  2026-12 首次打包的资料版本是 `20261127`。
+- 地图瓦片默认关闭（`RailMap.create({ tilesEnabled: false })`，详情头勾选
+  「加载在线地图」才 `setTiles(true)`，不持久化），所以离线打开时零网络请求；瓦片
+  不可用时 `map.js` 按数据包围盒画投影视图。这条是「所有数据在本地，不会外发」的
+  保证，不要把默认值改回去。
+- 和固件仓库 `tools/railtnc/` 是两份拷贝，那边更旧（没有接收日志、38400、瓦片、
+  TDCS 合并修正）；改页面只改 `_offline/railtnc/`，跑
+  `node --test _offline/railtnc/js/*.test.js`。页面其余行为（TDCS 合并、接收日志、
+  原始报文、填充短页）见固件仓库 AGENTS.md 的 RAIL TNC 一节。
 
 - **TDCS 合并**：一个车次号一张卡，不限时间（和 Android 一致）；最新一帧整帧覆盖
   速度/公里标/车站等字段，车次种类只在新帧解出可打印字符时覆盖；`hits` 累加。
   页面加载 localStorage 后先 `TdcsStore.coalesce()`，把旧版 500 ms 规则留下的
   同车次重复行并到最新一行（保留最新 id，不触发新卡闪烁）。
-- **接收日志**（`tnc/js/rail_log.js`）：400 行环形缓冲，每行 `HH:mm:ss.SSS TAG 内容`；
+- **接收日志**（`_offline/railtnc/js/rail_log.js`）：400 行环形缓冲，每行 `HH:mm:ss.SSS TAG 内容`；
   0x0741 body 打 `POLL`/`PUSH`（按 150 ms 轮询窗口区分）和解码后的页内容，落表判定
   打 `短/详 … -> 新卡 #3` / `并入 #3`；空轮询只计数不打印，避免 5 Hz 冲掉日志。
   摘要常显 `收 N(推P/轮Q) · 丢 D · 已发 · 坏帧`，支持复制/清空。
@@ -71,6 +87,9 @@
 USB Type-C 直连或 K 头写频线，K10 Pro 可走蓝牙或 USB）。文件名里的版本必须和
 App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。APK 在
 `.gitattributes` 里按 binary 处理，避免 Git 做换行转换。
+
+同目录的 `RAILTNC-offline-v*.zip` 是离线网页版（见上节），同样升版本时新增文件、
+不覆盖旧包；`*.zip` 也已在 `.gitattributes` 里标成 binary。
 
 - 0.0.2：修地图页原生 AndroidView 盖住顶部三个标签。
 - 0.0.3：加 K 头写频线（CH340 / CP210x / FTDI / PL2303，38400 8N1）。
