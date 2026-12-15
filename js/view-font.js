@@ -14,6 +14,7 @@
     const ui = window.UVToolsUI;
     const serial = window.LBJSerial;
     const images = window.UVTOOLS_FONT_IMAGE;
+    const radioTables = window.UVTOOLS_RADIO_TABLES;
     const format = window.UVTOOLS_RADIO_FORMAT;
     const t = ui.t;
 
@@ -26,13 +27,22 @@
     const fileLabel = document.getElementById("fontFileLabel");
     const fileName = document.getElementById("fontFileName");
 
+    const tableLoadBtn = document.getElementById("tableLoadBtn");
+    const tableWriteBtn = document.getElementById("tableWriteBtn");
+    const tableFileInput = document.getElementById("tableFile");
+    const tableFileName = document.getElementById("tableFileName");
+
     const rows = {
         font16: document.getElementById("font16Status"),
-        font8: document.getElementById("font8Status")
+        font8: document.getElementById("font8Status"),
+        trainTypes: document.getElementById("trainTypesStatus"),
+        locoModels: document.getElementById("locoModelsStatus")
     };
 
     const loaded = new Map();    // font key -> { font, bytes, source }
+    const loadedTables = new Map(); // table key -> { table, bytes, source }
     let loadSequence = 0;
+    let tableLoadSequence = 0;
 
     // ---- Status -------------------------------------------------------------
 
@@ -61,6 +71,22 @@
         if (loadBtn) loadBtn.disabled = busy;
         if (writeBtn) writeBtn.disabled = busy || loaded.size === 0;
         if (fileInput) fileInput.disabled = busy;
+        if (tableLoadBtn) tableLoadBtn.disabled = busy;
+        if (tableWriteBtn) tableWriteBtn.disabled = busy || loadedTables.size === 0;
+        if (tableFileInput) tableFileInput.disabled = busy;
+    }
+
+    function renderTableRow(key) {
+        const entry = loadedTables.get(key);
+        const el = rows[key];
+        if (!el) return;
+        if (!entry) {
+            el.textContent = "未加载";
+            el.dataset.state = "empty";
+            return;
+        }
+        el.textContent = `${entry.source}（${format.formatBytes(entry.bytes.length)}）`;
+        el.dataset.state = "ready";
     }
 
     function updateFileSummary() {
@@ -69,6 +95,13 @@
         fileName.textContent = names.length ? names.join(", ") : t("fileNoFile");
         fileName.classList.toggle("has-file", names.length > 0);
         if (fileLabel) fileLabel.classList.toggle("has-file", names.length > 0);
+    }
+
+    function updateTableFileSummary() {
+        if (!tableFileName) return;
+        const names = Array.from(loadedTables.values()).map(entry => entry.source).filter(Boolean);
+        tableFileName.textContent = names.length ? names.join(", ") : "未选择文件";
+        tableFileName.classList.toggle("has-file", names.length > 0);
     }
 
     ui.onBusyChange(updateButtons);
@@ -256,6 +289,170 @@
         }
     }
 
+    // ---- External-flash data tables -----------------------------------------
+
+    function acceptTable(bytes, source) {
+        let parsed;
+        try {
+            parsed = radioTables.normalizeTable(bytes);
+        } catch (error) {
+            ui.log(`数据表 ${source} 无效：${error?.message ?? String(error)}`, "error");
+            return false;
+        }
+        loadedTables.set(parsed.table.key, {
+            table: parsed.table,
+            bytes: parsed.bytes,
+            source: source
+        });
+        renderTableRow(parsed.table.key);
+        updateTableFileSummary();
+        updateButtons();
+        ui.log(`已加载${parsed.table.label}：${source}（${format.formatBytes(parsed.bytes.length)}）`, "success");
+        return true;
+    }
+
+    async function loadTablesNetwork() {
+        const token = ui.beginOperation("load-tables");
+        if (!token) return;
+
+        const sequence = ++tableLoadSequence;
+        ui.showLog();
+        try {
+            for (const table of radioTables.TABLES) {
+                if (sequence !== tableLoadSequence) return;
+                ui.log(`正在下载${table.label}…`, "info");
+                const response = await fetch(`${table.url}?v=${Date.now()}`, { cache: "no-store" });
+                if (!response.ok) {
+                    throw new Error(`下载 ${table.file} 失败（HTTP ${response.status}）`);
+                }
+                const bytes = new Uint8Array(await response.arrayBuffer());
+                acceptTable(bytes, table.file);
+            }
+        } catch (error) {
+            ui.log(t("error", error?.message ?? String(error)), "error");
+        } finally {
+            ui.endOperation(token);
+            updateButtons();
+        }
+    }
+
+    function loadTableFiles(fileList) {
+        const files = Array.from(fileList || []);
+        if (!files.length) return;
+
+        const token = ui.beginOperation("load-tables");
+        if (!token) return;
+        ui.showLog();
+
+        (async () => {
+            for (const file of files) {
+                try {
+                    const bytes = new Uint8Array(await file.arrayBuffer());
+                    acceptTable(bytes, file.name);
+                } catch (error) {
+                    ui.log(t("error", error?.message ?? String(error)), "error");
+                }
+            }
+        })().finally(() => {
+            if (tableFileInput) tableFileInput.value = "";
+            ui.endOperation(token);
+            updateButtons();
+        });
+    }
+
+    async function writeTables() {
+        if (!loadedTables.size) return;
+
+        const labels = Array.from(loadedTables.values()).map(entry => entry.table.label).join(" + ");
+        if (!(await ui.confirm({
+            title: "写入数据表",
+            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这两张数据表，不会改字库、信道、设置或校准数据。继续？`,
+            confirmLabel: "写入数据表",
+            danger: true
+        }))) return;
+
+        const token = ui.beginOperation("write-tables", { critical: true });
+        if (!token) return;
+
+        ui.showLog();
+        ui.setProgressVisible(true);
+        ui.updateProgress(0);
+
+        const entries = Array.from(loadedTables.values());
+        let total = 0;
+        for (const entry of entries) total += entry.bytes.length;
+        let done = 0;
+
+        try {
+            if (!serial.isSupported()) throw new Error(t("lbjBrowserUnsupported"));
+            if (!serial.isConnected()) {
+                ui.log(t("establishing"), "info");
+                await serial.connect();
+            }
+
+            const device = await serial.requestDeviceInfo();
+            ui.log(t("deviceDetected"), "success");
+            if (!(await serial.hasExternalFlashSupport(device.timestamp))) {
+                throw new Error(t("lbjUnsupported"));
+            }
+            const timestamp = device.timestamp;
+
+            for (const entry of entries) {
+                const { table, bytes } = entry;
+                const sectors = images.sectorCount(bytes.length);
+                ui.log(`擦除${table.label}（${sectors} 个扇区）…`, "info");
+                for (let i = 0; i < sectors; i++) {
+                    await serial.eraseExternalFlashSector(table.base + i * images.SECTOR_SIZE, timestamp);
+                }
+
+                ui.log(`写入${table.label}…`, "info");
+                for (const chunk of images.writeChunks(bytes)) {
+                    await serial.writeExternalFlashChunk(table.base + chunk.address, chunk.data, timestamp);
+                    done += chunk.length;
+                    ui.updateProgress((done / total) * 100);
+                    if ((chunk.address / images.WRITE_CHUNK) % 16 === 0) void ui.paint();
+                }
+
+                ui.log(`校验${table.label}…`, "info");
+                for (const sector of images.crcSectors(bytes)) {
+                    const actual = await serial.readExternalFlashCrc32(
+                        table.base + sector.address, sector.data.length, timestamp);
+                    const expected = format.crc32(sector.data) >>> 0;
+                    if (actual !== expected) {
+                        throw new Error(`${table.label} 校验失败（0x${(table.base + sector.address).toString(16).toUpperCase()}）`);
+                    }
+                }
+
+                const probes = [0, Math.floor(bytes.length / 2 / images.WRITE_CHUNK) * images.WRITE_CHUNK,
+                    bytes.length - images.WRITE_CHUNK];
+                for (const offset of probes) {
+                    const expected = bytes.subarray(offset, Math.min(offset + images.WRITE_CHUNK, bytes.length));
+                    const actual = await serial.readExternalFlashChunk(
+                        table.base + offset, expected.length, timestamp);
+                    if (expected.length !== actual.length ||
+                        !expected.every((value, index) => value === actual[index])) {
+                        throw new Error(`${table.label} 回读失败（0x${(table.base + offset).toString(16).toUpperCase()}）`);
+                    }
+                }
+
+                ui.log(`${table.label}写入完成`, "success");
+            }
+
+            ui.updateProgress(100);
+            ui.log("数据表写入完成", "success");
+            setTimeout(() => {
+                ui.setProgressVisible(false);
+                ui.updateProgress(0);
+            }, 800);
+        } catch (error) {
+            ui.setProgressVisible(false);
+            ui.log(t("error", error?.message ?? String(error)), "error");
+        } finally {
+            ui.endOperation(token);
+            updateButtons();
+        }
+    }
+
     // ---- Wiring -------------------------------------------------------------
 
     if (loadBtn) loadBtn.addEventListener("click", () => { void loadNetwork(); });
@@ -263,8 +460,15 @@
     if (fileInput) {
         fileInput.addEventListener("change", () => loadLocalFiles(fileInput.files));
     }
+    if (tableLoadBtn) tableLoadBtn.addEventListener("click", () => { void loadTablesNetwork(); });
+    if (tableWriteBtn) tableWriteBtn.addEventListener("click", () => { void writeTables(); });
+    if (tableFileInput) {
+        tableFileInput.addEventListener("change", () => loadTableFiles(tableFileInput.files));
+    }
 
     images.FONTS.forEach(font => renderRow(font.key));
+    radioTables.TABLES.forEach(table => renderTableRow(table.key));
     updateFileSummary();
+    updateTableFileSummary();
     updateButtons();
 })();

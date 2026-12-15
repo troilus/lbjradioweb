@@ -862,6 +862,51 @@
                         <button id="fontWriteBtn" class="btn primary" data-i18n="fontWrite" disabled>Write fonts</button>
                     </div>
                 </section>
+
+                <section class="section">
+                    <h2>车次类别 / 车型表</h2>
+                    <p class="tab-description">写入外置 flash 的两张数据表：车次类别表 0x162000（4,096 字节）、车型对照表 0x163000（4,096 字节）。只写这两张表时不会重写字库，也不会改动信道、设置或校准数据。</p>
+                    <div class="output-actions firmware-actions">
+                        <button id="tableLoadBtn" class="btn">从归档加载数据表</button>
+                    </div>
+                    <label id="tablePickLabel" for="tableFile">或选择本地 .bin 数据表文件</label>
+                    <div class="file-input-wrapper">
+                        <input type="file" id="tableFile" accept=".bin" multiple />
+                        <div class="file-input-label" id="tableFileLabel">
+                            <span class="file-name" id="tableFileName">未选择文件</span>
+                            <span class="file-button">选择文件</span>
+                        </div>
+                    </div>
+                    <div class="slots-table-wrap">
+                        <table class="slots-table">
+                            <thead>
+                                <tr>
+                                    <th>数据表</th>
+                                    <th>地址</th>
+                                    <th>字节</th>
+                                    <th>状态</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr>
+                                    <td>车次类别表</td>
+                                    <td><code>0x162000</code></td>
+                                    <td>4,096</td>
+                                    <td id="trainTypesStatus" aria-live="polite"></td>
+                                </tr>
+                                <tr>
+                                    <td>车型对照表</td>
+                                    <td><code>0x163000</code></td>
+                                    <td>4,096</td>
+                                    <td id="locoModelsStatus" aria-live="polite"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="output-actions firmware-actions">
+                        <button id="tableWriteBtn" class="btn primary" disabled>写入数据表</button>
+                    </div>
+                </section>
             </div>
 
             <!-- ─────────── Firmware slots ─────────── -->
@@ -1229,6 +1274,7 @@
 <script src="js/lbj-log.js"></script>
 <script src="js/radio-format.js"></script>
 <script src="js/font-image.js"></script>
+<script src="js/radio-tables.js"></script>
 <script src="js/channel-format.js"></script>
 <script src="js/catalog.js"></script>
 <script src="js/k5-firmware.js"></script>
