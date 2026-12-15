@@ -99,9 +99,18 @@
   function trainInfo(no) {
     const d = routeData();
     if (!d || !d.trains) return null;
+    const requested = String(no == null ? '' : no).trim().toUpperCase();
     let which = null;
     for (const k of trainCandidates(no)) {
       if (d.trains[k]) { which = k; break; }
+    }
+    /* Number-change pairs live in t.i (V996/V997) while routes.dat only has
+     * one side; routes.js carries the alias map (V997 -> V996). */
+    if (!which && d.aliases) {
+      for (const k of trainCandidates(no)) {
+        const base = d.aliases[k];
+        if (base && d.trains[base]) { which = base; break; }
+      }
     }
     if (!which) return null;
     const st = d.trains[which][0];
@@ -122,7 +131,7 @@
     }
     const meta = metaData() && metaData().trains && metaData().trains[which];
     return {
-      no: which, received: String(no), variants: d.trains[which].length,
+      no: requested || which, base: which, received: String(no), variants: d.trains[which].length,
       from: stations[0] && stations[0].name,
       to: stations[stations.length - 1] && stations[stations.length - 1].name,
       km: st[st.length - 1][2],
