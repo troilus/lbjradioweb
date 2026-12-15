@@ -32,15 +32,19 @@
 ## 离线网页版（RAIL TNC ZIP）
 
 页面源码在 `_offline/railtnc/`（`index.html` + `css/` + `js/`）。`_offline/` 以下划线
-开头，GitHub Pages 的 Jekyll 构建不下发（已实测 `/_offline/...` 与 `/tnc/` 都是 404），
-所以线上既没有入口也没有 URL；唯一分发物是
-`archive/RAILTNC-offline-v<版本>.zip`，从「LBJ固件伴侣APP」页下载。解压后双击
-`index.html` 即可：file:// 是安全上下文，Edge/Chrome 下 `isSecureContext` 为真、
-`navigator.serial.getPorts()` 正常返回（不是 SecurityError）、
+开头，GitHub Pages 的 Jekyll 构建不下发（已实测 `/_offline/...` 是 404），所以线上
+入口是由源码生成的单文件 `tnc/index.html`（URL `/tnc/`），伴侣页「网页版」卡片里的
+「在线使用」直接打开它。生成脚本会把 CSS 和所有 JS 内联；地图数据不塞进 HTML，
+首次打开地图时从 `https://cr.xanyi.eu.org/` 按需加载（`RAILTNC_DATA_BASE`）。
+
+离线分发物仍是 `archive/RAILTNC-offline-v<版本>.zip`，从「LBJ固件伴侣APP」页下载。
+解压后双击 `index.html` 即可：file:// 是安全上下文，Edge/Chrome 下
+`isSecureContext` 为真、`navigator.serial.getPorts()` 正常返回（不是 SecurityError）、
 `navigator.bluetooth.getAvailability()` 为 true，localStorage 也可写，不需要本地服务器。
 
-- 重打包：`python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810`。版本号在
-  `_offline/version.txt`；ZIP 名必须是 `RAILTNC-offline-v<数字>...zip`，
+- 生成在线单文件：`python _offline/build_single.py`（输出 `tnc/index.html`）。
+- 重打包离线 ZIP：`python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810`。
+  版本号在 `_offline/version.txt`；ZIP 名必须是 `RAILTNC-offline-v<数字>...zip`，
   `js/catalog.js` 的 `parseOfflineZipName()` 只认这个形状，伴侣页从 archive 列表
   直接取最新一个，不额外花 API 请求。
 - 版本历史：`1.0.0` 是首个离线 ZIP（离线资料、接收日志、原始报文、TDCS 按车次

@@ -38,6 +38,10 @@
     mapData: null,
     lastVer: '',
     fwVer: '',                      /* Version[] from the 0x0515 handshake   */
+    sessionTs: 0,                   /* timestamp sent in the last 0x0514      */
+    pending: new Map(),             /* reply id -> {resolve,reject,timer}     */
+    requestChain: Promise.resolve(),/* serialize VCP setting requests         */
+    radioPageOpen: false,
     tablesDeferred: false,
     rssiHistory: [],
     lastNewLbj: 0,
@@ -430,6 +434,12 @@
    * 45-byte frame.  The page parses it exactly like the popup does, so the
    * two can be compared row by row. */
   function onVcpMessage(msgType, data) {
+    const waiter = state.pending.get(msgType);
+    if (waiter) {
+      state.pending.delete(msgType);
+      if (waiter.timer) clearTimeout(waiter.timer);
+      waiter.resolve(data);
+    }
     if (msgType === RailVcp.MSG_DEV_INFO_RESP) {
       /* REPLY_0514_t body: Version[16] then flags/challenge.  Show it so a K10
        * flash can be told apart from the K1 this page was first written for. */
@@ -899,9 +909,12 @@
       if (globalThis.RailGeo && RailGeo.ready()) return;
       /* Offline build: the tables ship inside the ZIP, nothing is fetched from
        * the network.  They are plain `window.ROUTE_DATA = {...}` scripts, so a
-       * <script> tag works from file:// where fetch()/XHR would be blocked. */
-      await loadScript('data/routes.js');
-      try { await loadScript('data/meta.js'); }
+       * <script> tag works from file:// where fetch()/XHR would be blocked.
+       * The online single-file build sets RAILTNC_DATA_BASE to the timetable
+       * host, because a lone HTML file cannot carry the ~9.5 MB tables. */
+      const base = globalThis.RAILTNC_DATA_BASE || 'data/';
+      await loadScript(base + 'routes.js');
+      try { await loadScript(base + 'meta.js'); }
       catch (e) { /* the route table alone is enough */ }
     })().catch((e) => {
       state.mapData = null;
@@ -1287,6 +1300,150 @@
     await state.link.write(bytes);
   }
 
+  /* One request/reply exchange on the VCP command channel.  The radio answers
+   * 0x051B with 0x051C, 0x051D with 0x051E, 0x073x with 0x073x+1; a request is
+   * serialized because the firmware has one command buffer per port. */
+  function vcpRequest(sendType, payload, replyType, timeoutMs) {
+    const run = () => new Promise((resolve, reject) => {
+      if (!state.link) {
+        reject(new Error('未连接电台'));
+        return;
+      }
+      if (state.pending.has(replyType)) {
+        reject(new Error('上一条命令还没结束'));
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (state.pending.get(replyType) === entry) state.pending.delete(replyType);
+        reject(new Error('电台没有回复'));
+      }, timeoutMs || 2000);
+      const entry = {
+        timer,
+        resolve: (data) => { clearTimeout(timer); resolve(data); },
+        reject: (error) => { clearTimeout(timer); reject(error); },
+      };
+      state.pending.set(replyType, entry);
+      sendBytes(RailVcp.makePacket(sendType, payload, state.encrypted))
+        .catch((error) => {
+          if (state.pending.get(replyType) === entry) state.pending.delete(replyType);
+          entry.reject(error);
+        });
+    });
+    const next = state.requestChain.then(run, run);
+    state.requestChain = next.catch(() => {});
+    return next;
+  }
+
+  /* Fresh 0x0514 session; the timestamp is what 0x051B/0x051D and 0x073x
+   * authenticate with.  Returns the Version[] text. */
+  async function beginRadioSession() {
+    if (!state.link) throw new Error('未连接电台');
+    const ts = (Date.now() >>> 0);
+    const data = await vcpRequest(RailVcp.MSG_DEV_INFO,
+      RailVcp.devInfoData(ts), RailVcp.MSG_DEV_INFO_RESP, 1800);
+    state.sessionTs = ts;
+    let ver = '';
+    for (let i = 0; i < 16 && i < data.length; i++) {
+      if (!data[i]) break;
+      ver += String.fromCharCode(data[i]);
+    }
+    state.fwVer = ver.trim();
+    return state.fwVer;
+  }
+
+  /* Build the 0x051B payload without a helper leaking into vcp.js callers. */
+  function readEepromChunk(offset, size) {
+    const d = new Uint8Array(12);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, offset & 0xFFFF, true);
+    d[2] = size & 0xFF;
+    v.setUint32(4, state.sessionTs >>> 0, true);
+    return vcpRequest(RailVcp.MSG_READ_EEPROM, d,
+      RailVcp.MSG_READ_EEPROM_RESP, 2500);
+  }
+
+  async function readEepromRange(offset, length) {
+    const out = new Uint8Array(length);
+    let done = 0;
+    while (done < length) {
+      const n = Math.min(128, length - done);
+      const data = await readEepromChunk(offset + done, n);
+      if (data.length < 4 || data[2] < n) throw new Error('EEPROM 读取长度不对');
+      out.set(data.subarray(4, 4 + n), done);
+      done += n;
+    }
+    return out;
+  }
+
+  async function writeEepromRange(offset, bytes) {
+    let done = 0;
+    while (done < bytes.length) {
+      const n = Math.min(240, bytes.length - done);
+      const chunk = bytes.subarray(done, done + n);
+      const d = new Uint8Array(8 + n);
+      const v = new DataView(d.buffer);
+      v.setUint16(0, (offset + done) & 0xFFFF, true);
+      d[2] = n & 0xFF;
+      v.setUint32(4, state.sessionTs >>> 0, true);
+      d.set(chunk, 8);
+      const reply = await vcpRequest(RailVcp.MSG_WRITE_EEPROM, d,
+        RailVcp.MSG_WRITE_EEPROM_RESP, 2500);
+      if (reply.length < 2) throw new Error('EEPROM 写入没有确认');
+      done += n;
+    }
+  }
+
+  async function readFlashRange(address, length) {
+    const out = new Uint8Array(length);
+    let done = 0;
+    while (done < length) {
+      const n = Math.min(128, length - done);
+      const d = new Uint8Array(10);
+      const v = new DataView(d.buffer);
+      v.setUint32(0, (address + done) >>> 0, true);
+      v.setUint16(4, n, true);
+      v.setUint32(6, state.sessionTs >>> 0, true);
+      const reply = await vcpRequest(RailVcp.MSG_FLASH_READ, d,
+        RailVcp.MSG_FLASH_READ_RESP, 3000);
+      if (reply.length < 7 || reply[6] !== 0) throw new Error('Flash 读取失败');
+      const got = reply[4] | (reply[5] << 8);
+      out.set(reply.subarray(7, 7 + Math.min(got, n)), done);
+      done += n;
+    }
+    return out;
+  }
+
+  async function eraseFlashSector(address) {
+    const d = new Uint8Array(8);
+    const v = new DataView(d.buffer);
+    v.setUint32(0, address >>> 0, true);
+    v.setUint32(4, state.sessionTs >>> 0, true);
+    const reply = await vcpRequest(RailVcp.MSG_FLASH_ERASE, d,
+      RailVcp.MSG_FLASH_ERASE_RESP, 5000);
+    if (reply.length < 5 || reply[4] !== 0) throw new Error('Flash 擦除失败');
+  }
+
+  async function writeFlashRange(address, bytes) {
+    let done = 0;
+    while (done < bytes.length) {
+      const n = Math.min(128, bytes.length - done);
+      const d = new Uint8Array(10 + n);
+      const v = new DataView(d.buffer);
+      v.setUint32(0, (address + done) >>> 0, true);
+      v.setUint16(4, n, true);
+      v.setUint32(6, state.sessionTs >>> 0, true);
+      d.set(bytes.subarray(done, done + n), 10);
+      const reply = await vcpRequest(RailVcp.MSG_FLASH_WRITE, d,
+        RailVcp.MSG_FLASH_WRITE_RESP, 3000);
+      if (reply.length < 7 || reply[6] !== 0) throw new Error('Flash 写入失败');
+      done += n;
+    }
+  }
+
+  async function rebootRadio() {
+    await sendBytes(RailVcp.rebootPacket(state.encrypted));
+  }
+
   function stopPolling() {
     if (state.pollHandle) {
       clearInterval(state.pollHandle);
@@ -1428,6 +1585,8 @@
     $('btn-connect').disabled = on;
     const ble = $('btn-ble');
     if (ble) ble.disabled = on || !RailBle.supported();
+    const rs = $('btn-radio-settings');
+    if (rs) rs.disabled = !on;
     $('btn-disconnect').disabled = !on;
   }
 
@@ -1467,6 +1626,12 @@
 
   async function endSession(message) {
     stopPolling();
+    for (const entry of state.pending.values()) {
+      if (entry.timer) clearTimeout(entry.timer);
+      try { entry.reject(new Error('连接已断开')); } catch (e) { /* gone */ }
+    }
+    state.pending.clear();
+    if (globalThis.RailRadioSettings) globalThis.RailRadioSettings.onDisconnect();
     if (state.handshakeTimer) {
       clearTimeout(state.handshakeTimer);
       state.handshakeTimer = null;
@@ -1515,8 +1680,10 @@
       encrypted: state.encrypted, onBad: badFrameHandler,
     });
     const answered = awaitDevInfo(timeoutMs || 900);
+    const ts = (Date.now() >>> 0);
+    state.sessionTs = ts;
     try {
-      await sendBytes(RailVcp.devInfoPacket(state.encrypted));
+      await sendBytes(RailVcp.devInfoPacket(state.encrypted, ts));
     } catch (e) { /* no writer: the timeout falls back */ }
 
     const ok = await answered;
@@ -1790,4 +1957,16 @@
     trainKeyOf, ensureMapData, linkLabel, handshake, endSession,
     debugLog, renderDebug, scheduleDebug,
   };
+
+  /* Radio-settings page transport.  Kept separate from RailTncApp so the page
+   * module can use it without knowing the TNC internals. */
+  globalThis.RailSettingsHost = {
+    state, sendBytes, vcpRequest, beginRadioSession,
+    readEepromRange, writeEepromRange,
+    readFlashRange, eraseFlashSector, writeFlashRange,
+    rebootRadio, stopPolling, startPolling, note,
+  };
+  if (globalThis.RailRadioSettings) {
+    globalThis.RailRadioSettings.init(globalThis.RailSettingsHost);
+  }
 })();

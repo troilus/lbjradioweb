@@ -29,6 +29,19 @@
   const MSG_DEV_INFO_RESP = 0x0515;
   const MSG_MONITOR = 0x0740;
   const MSG_MONITOR_RESP = 0x0741;
+  const MSG_READ_EEPROM = 0x051B;
+  const MSG_READ_EEPROM_RESP = 0x051C;
+  const MSG_WRITE_EEPROM = 0x051D;
+  const MSG_WRITE_EEPROM_RESP = 0x051E;
+  const MSG_FLASH_READ = 0x0738;
+  const MSG_FLASH_READ_RESP = 0x0739;
+  const MSG_FLASH_ERASE = 0x073A;
+  const MSG_FLASH_ERASE_RESP = 0x073B;
+  const MSG_FLASH_WRITE = 0x073C;
+  const MSG_FLASH_WRITE_RESP = 0x073D;
+  const MSG_FLASH_CRC = 0x073E;
+  const MSG_FLASH_CRC_RESP = 0x073F;
+  const MSG_REBOOT = 0x05DD;
 
   const REC_LBJ = 1;
   const REC_TDCS = 2;
@@ -80,11 +93,76 @@
     return buf;
   }
 
-  function devInfoPacket(encrypted) {
-    const ts = Date.now() >>> 0;
+  function devInfoPacket(encrypted, timestamp) {
+    const ts = (timestamp === undefined) ? (Date.now() >>> 0) : (timestamp >>> 0);
     return makePacket(MSG_DEV_INFO, new Uint8Array([
       ts & 0xFF, (ts >> 8) & 0xFF, (ts >> 16) & 0xFF, (ts >> 24) & 0xFF,
     ]), encrypted);
+  }
+
+  function devInfoData(timestamp) {
+    const ts = (timestamp === undefined) ? (Date.now() >>> 0) : (timestamp >>> 0);
+    return new Uint8Array([
+      ts & 0xFF, (ts >> 8) & 0xFF, (ts >> 16) & 0xFF, (ts >> 24) & 0xFF,
+    ]);
+  }
+
+  /* 0x051B: offset u16, size u8, padding u8, timestamp u32. */
+  function eepromReadPacket(offset, size, timestamp, encrypted) {
+    const d = new Uint8Array(12);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, offset & 0xFFFF, true);
+    d[2] = size & 0xFF;
+    v.setUint32(4, timestamp >>> 0, true);
+    return makePacket(MSG_READ_EEPROM, d, encrypted);
+  }
+
+  /* 0x051D: offset u16, size u8, allow-password u8, timestamp u32, data. */
+  function eepromWritePacket(offset, bytes, timestamp, encrypted, allowPassword) {
+    const n = bytes.length;
+    const d = new Uint8Array(8 + n);
+    const v = new DataView(d.buffer);
+    v.setUint16(0, offset & 0xFFFF, true);
+    d[2] = n & 0xFF;
+    d[3] = allowPassword ? 1 : 0;
+    v.setUint32(4, timestamp >>> 0, true);
+    d.set(bytes, 8);
+    return makePacket(MSG_WRITE_EEPROM, d, encrypted);
+  }
+
+  /* 0x0738: physical address u32, length u16, timestamp u32. */
+  function flashReadPacket(address, length, timestamp, encrypted) {
+    const d = new Uint8Array(10);
+    const v = new DataView(d.buffer);
+    v.setUint32(0, address >>> 0, true);
+    v.setUint16(4, length & 0xFFFF, true);
+    v.setUint32(6, timestamp >>> 0, true);
+    return makePacket(MSG_FLASH_READ, d, encrypted);
+  }
+
+  /* 0x073A: physical address u32, timestamp u32. */
+  function flashErasePacket(address, timestamp, encrypted) {
+    const d = new Uint8Array(8);
+    const v = new DataView(d.buffer);
+    v.setUint32(0, address >>> 0, true);
+    v.setUint32(4, timestamp >>> 0, true);
+    return makePacket(MSG_FLASH_ERASE, d, encrypted);
+  }
+
+  /* 0x073C: physical address u32, length u16, timestamp u32, data. */
+  function flashWritePacket(address, bytes, timestamp, encrypted) {
+    const n = bytes.length;
+    const d = new Uint8Array(10 + n);
+    const v = new DataView(d.buffer);
+    v.setUint32(0, address >>> 0, true);
+    v.setUint16(4, n & 0xFFFF, true);
+    v.setUint32(6, timestamp >>> 0, true);
+    d.set(bytes, 10);
+    return makePacket(MSG_FLASH_WRITE, d, encrypted);
+  }
+
+  function rebootPacket(encrypted) {
+    return makePacket(MSG_REBOOT, new Uint8Array(0), encrypted);
   }
 
   function monitorPacket(encrypted) {
@@ -212,7 +290,13 @@
 
   const api = {
     OBFUS, MSG_DEV_INFO, MSG_DEV_INFO_RESP, MSG_MONITOR, MSG_MONITOR_RESP,
-    REC_LBJ, REC_TDCS, crc16, makePacket, devInfoPacket, monitorPacket,
+    MSG_READ_EEPROM, MSG_READ_EEPROM_RESP, MSG_WRITE_EEPROM,
+    MSG_WRITE_EEPROM_RESP, MSG_FLASH_READ, MSG_FLASH_READ_RESP,
+    MSG_FLASH_ERASE, MSG_FLASH_ERASE_RESP, MSG_FLASH_WRITE,
+    MSG_FLASH_WRITE_RESP, MSG_FLASH_CRC, MSG_FLASH_CRC_RESP, MSG_REBOOT,
+    REC_LBJ, REC_TDCS, crc16, makePacket, devInfoPacket, devInfoData,
+    monitorPacket, eepromReadPacket, eepromWritePacket, flashReadPacket,
+    flashErasePacket, flashWritePacket, rebootPacket,
     Parser, status, records,
   };
   global.RailVcp = api;

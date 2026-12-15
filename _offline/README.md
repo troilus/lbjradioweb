@@ -1,8 +1,11 @@
 # 离线网页版（RAIL TNC）
 
-线上不再发布这个页面（侧栏入口已删除，`tnc/` 也搬到了这里）。唯一的分发物是
-`archive/RAILTNC-offline-v<ver>.zip`，从「LBJ固件伴侣APP」页面下载，解压后双击
-`index.html` 就能用，不需要本地服务器。
+这个页面有两个分发方式：
+
+- 在线单文件：`_offline/build_single.py` 把 CSS/JS 内联成 `tnc/index.html`，线上地址
+  `https://lbj.xanyi.eu.org/tnc/`；伴侣页的「在线使用」按钮直接打开。
+- 离线 ZIP：`archive/RAILTNC-offline-v<ver>.zip`，从「LBJ固件伴侣APP」页面下载，
+  解压后双击 `index.html` 就能用，不需要本地服务器。
 
 `_offline/` 以下划线开头，GitHub Pages 的 Jekyll 构建不会把它发到线上，
 所以 `https://lbj.xanyi.eu.org/_offline/railtnc/index.html` 应该是 404。
@@ -10,10 +13,13 @@
 ## 重打包
 
 ```powershell
+python _offline/build_single.py
 python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810
 ```
 
-- 版本号来自 `_offline/version.txt`，也可以 `--version 1.1.0` 临时覆盖；文件名必须
+- 在线单文件把页面里的 `<link>` / `<script src>` 全部内联；车次/线路资料不内联，
+  在线版通过 `RAILTNC_DATA_BASE` 从 `https://cr.xanyi.eu.org/` 按需加载。
+- ZIP 版本号来自 `_offline/version.txt`，也可以 `--version 1.1.0` 临时覆盖；文件名必须
   是 `RAILTNC-offline-v<数字>[-.]<...>.zip`，`js/catalog.js` 的
   `parseOfflineZipName()` 只认这个形状。
 - 车次/线路资料（`routes.js` 8.5 MB、`meta.js` 1.1 MB）不进仓库，脚本每次从

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LBJ固件伴侣</title>
-<link rel="stylesheet" href="css/app.css?v=15">
+<link rel="stylesheet" href="css/app.css?v=16">
 <meta http-equiv="cache-control" content="no-store">
 </head>
 <body>
@@ -19,6 +19,8 @@
             title="RSSI"></canvas>
   </div>
   <div class="actions">
+    <button id="btn-radio-settings" class="btn" disabled
+            title="电台设置（测试版，USB 或蓝牙连接后可用）">电台设置（测试版）</button>
     <button id="btn-ble" class="btn"
             title="通过蓝牙（BLE）连接电台">连接蓝牙</button>
     <button id="btn-connect" class="btn primary">连接 USB</button>
@@ -130,9 +132,88 @@
   </section>
 </main>
 
+<section id="rs-page" class="rs-page hidden">
+  <header class="rs-header">
+    <button id="rs-back" class="btn" type="button">返回 / Back</button>
+    <strong>电台设置 / Radio Settings</strong>
+    <span id="rs-model" class="rs-model mono"></span>
+  </header>
+  <div class="rs-tabs">
+    <button class="tab active" data-rs-tab="settings" type="button">电台设置</button>
+    <button class="tab" data-rs-tab="channels" type="button">频率编辑器</button>
+  </div>
+
+  <div id="rs-settings-view">
+    <div class="rs-actions">
+      <button id="rs-read" class="btn primary" type="button">从电台读取</button>
+      <button id="rs-write" class="btn" type="button" disabled>写入电台</button>
+      <button id="rs-reboot" class="btn" type="button" disabled>重启电台</button>
+    </div>
+    <div id="rs-status" class="rs-status"></div>
+    <div id="rs-form" class="rs-form"></div>
+    <div id="rs-pos" class="rs-pos"></div>
+  </div>
+
+  <div id="rs-channels-view" class="hidden">
+    <div class="rs-actions">
+      <label>读取数量 / Count
+        <select id="rs-ch-count" class="rs-select"></select>
+      </label>
+      <button id="rs-ch-read" class="btn primary" type="button">从电台读取</button>
+      <button id="rs-ch-write" class="btn" type="button" disabled>写入电台</button>
+      <button id="rs-ch-add" class="btn" type="button" disabled>新增信道</button>
+      <input id="rs-ch-filter" class="rs-input" type="search" placeholder="搜索 / filter">
+      <label class="rs-check"><input id="rs-ch-empty" type="checkbox"> 显示空信道</label>
+    </div>
+    <div id="rs-ch-status" class="rs-status"></div>
+    <div class="rs-ch-wrap">
+      <table class="rs-ch-table">
+        <thead><tr>
+          <th>#</th><th>名称 / Name</th><th>RX</th><th>模式</th><th>功率</th>
+          <th>带</th><th>步进</th><th>频差</th><th>亚音</th><th></th>
+        </tr></thead>
+        <tbody id="rs-ch-rows"></tbody>
+      </table>
+      <div id="rs-ch-empty-msg" class="rs-empty" hidden>没有信道，点“新增信道”。</div>
+    </div>
+  </div>
+
+  <div id="rs-ch-edit-modal" class="rs-modal" aria-hidden="true">
+    <div class="rs-modal-card">
+      <header class="rs-modal-head">
+        <strong id="rs-ch-edit-title">信道</strong>
+        <button id="rs-ch-edit-close" class="btn mini" type="button">关闭</button>
+      </header>
+      <div class="rs-grid">
+        <label>名称 / Name<input id="rs-ch-edit-name" class="rs-input" type="text"></label>
+        <label>接收频率 / RX<input id="rs-ch-edit-rx" class="rs-input" type="text" placeholder="145.50000"></label>
+        <label>频差 / Offset<input id="rs-ch-edit-offset" class="rs-input" type="text" placeholder="0.00000"></label>
+        <label>频差方向 / Dir<select id="rs-ch-edit-direction" class="rs-select"></select></label>
+        <label>模式 / Mode<select id="rs-ch-edit-mod" class="rs-select"></select></label>
+        <label>带宽 / BW<select id="rs-ch-edit-bw" class="rs-select"></select></label>
+        <label>功率 / Power<select id="rs-ch-edit-power" class="rs-select"></select></label>
+        <label>步进 / Step<select id="rs-ch-edit-step" class="rs-select"></select></label>
+        <label>接收亚音类型 / RX tone<select id="rs-ch-edit-tone-type" class="rs-select"></select></label>
+        <label>接收亚音码 / RX code<select id="rs-ch-edit-tone-code" class="rs-select"></select></label>
+        <label id="rs-ch-edit-scan-label">扫描列表 / Scanlist<select id="rs-ch-edit-scan" class="rs-select"></select></label>
+        <label class="rs-check"><input id="rs-ch-edit-bcl" type="checkbox"> 忙锁 / BCL</label>
+        <label class="rs-check"><input id="rs-ch-edit-txlock" type="checkbox"> 发射锁 / TX lock</label>
+        <label class="rs-check"><input id="rs-ch-edit-reverse" type="checkbox"> 收发倒置 / Reverse</label>
+      </div>
+      <footer class="rs-modal-foot">
+        <button id="rs-ch-edit-delete" class="btn danger" type="button">删除</button>
+        <button id="rs-ch-edit-cancel" class="btn" type="button">取消</button>
+        <button id="rs-ch-edit-save" class="btn primary" type="button">保存</button>
+      </footer>
+    </div>
+  </div>
+</section>
+
 <script src="js/lbj_models.js?v=15"></script>
 <script src="js/protocol.js?v=15"></script>
-<script src="js/vcp.js?v=15"></script>
+<script src="js/vcp.js?v=16"></script>
+<script src="js/channel-format.js?v=1"></script>
+<script src="js/radio-settings.js?v=1"></script>
 <script src="js/ble.js?v=18"></script>
 <script src="js/geo_route.js?v=15"></script>
 <script src="js/map.js?v=15"></script>
@@ -140,6 +221,6 @@
 <script src="js/lbj.js?v=16"></script>
 <script src="js/tdcs.js?v=15"></script>
 <script src="js/rail_log.js?v=15"></script>
-<script src="js/app.js?v=21"></script>
+<script src="js/app.js?v=22"></script>
 </body>
 </html>

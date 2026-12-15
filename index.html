@@ -1118,13 +1118,26 @@
                         <p class="companion-note">浏览器打开 <code>index.html</code>，所有数据在本地，不会外发，可在无网络环境下使用。</p>
                         <p class="companion-meta" id="companionZipMeta">正在读取 archive …</p>
                         <div class="companion-actions">
-                            <a class="btn primary companion-download" id="companionZipLink" href="#"
+                            <a class="btn primary companion-download" id="companionZipOnline"
+                               href="tnc/" target="_blank" rel="noopener">在线使用</a>
+                            <a class="btn companion-download" id="companionZipLink" href="#"
                                aria-disabled="true" download>下载 ZIP</a>
                             <button type="button" class="btn companion-refresh" id="companionZipRefresh">刷新</button>
                         </div>
                         <details class="companion-changelog">
                             <summary>更新日志</summary>
                             <div class="companion-changelog-body">
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
+                                        <strong>v1.0.3</strong>
+                                        <span>2026-12-15</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>新增在线版入口：无需下载，浏览器直接打开单文件页面即可使用。</li>
+                                        <li>新增「电台设置（测试版）」：读写电台设置、编辑记忆信道、重启电台；支持 K1 与老 K5。</li>
+                                        <li>配套测试版固件：LBJRADIO v5.6.20-dev、k5lbj v1.1.3-dev。</li>
+                                    </ul>
+                                </div>
                                 <div class="companion-release-item">
                                     <div class="companion-release-head">
                                         <strong>v1.0.2</strong>

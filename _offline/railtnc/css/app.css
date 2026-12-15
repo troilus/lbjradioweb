@@ -654,3 +654,85 @@ canvas.wave {
   .note { flex-basis: 100%; margin-left: 0; }
   .rssi-chart { width: 96px; }
 }
+
+/* ---- Radio settings page ---- */
+.rs-page {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #f5f6f8;
+  overflow: auto;
+  padding: 12px 16px 32px;
+}
+.rs-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 6px 0 10px;
+}
+.rs-header strong { font-size: 18px; }
+.rs-model { color: #555; font-size: 13px; margin-left: auto; }
+.rs-tabs { display: flex; gap: 8px; margin-bottom: 10px; }
+.rs-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.rs-status { min-height: 20px; color: #555; font-size: 13px; padding: 4px 0; }
+.rs-status.ok { color: #137333; }
+.rs-status.bad { color: #b00020; }
+.rs-form { display: grid; gap: 12px; }
+.rs-group {
+  background: #fff;
+  border: 1px solid #dde1e6;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.rs-group h3 { margin: 2px 0 8px; font-size: 14px; color: #333; }
+.rs-item {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(160px, 220px) minmax(120px, 1fr);
+  gap: 8px;
+  align-items: center;
+  padding: 4px 0;
+  border-top: 1px solid #f0f2f4;
+}
+.rs-item:first-of-type { border-top: none; }
+.rs-label { font-size: 13px; color: #222; }
+.rs-note { font-size: 12px; color: #777; }
+.rs-item-dirty { background: #fff8e1; }
+.rs-select, .rs-input, .rs-number {
+  width: 100%;
+  padding: 4px 6px;
+  border: 1px solid #c9ced6;
+  border-radius: 4px;
+  background: #fff;
+  font: inherit;
+}
+.rs-check { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.rs-pos { margin-top: 14px; background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 10px 12px; }
+.rs-pos-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rs-pos-head h3 { margin: 0; font-size: 14px; }
+.rs-pos-row { display: grid; grid-template-columns: 24px 80px 130px 80px 130px 130px; gap: 8px; align-items: center; padding: 6px 0; border-top: 1px solid #f0f2f4; }
+.rs-pos-label { font-size: 12px; color: #555; }
+.rs-pos-input { padding: 4px 6px; border: 1px solid #c9ced6; border-radius: 4px; font: inherit; }
+.rs-ch-wrap { overflow: auto; background: #fff; border: 1px solid #dde1e6; border-radius: 8px; margin-top: 8px; }
+.rs-ch-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.rs-ch-table th, .rs-ch-table td { padding: 5px 7px; border-bottom: 1px solid #eef0f3; text-align: left; white-space: nowrap; }
+.rs-ch-table th { background: #f7f8fa; position: sticky; top: 0; }
+.rs-ch-dirty { background: #fff8e1; }
+.rs-ch-empty { color: #999; }
+.rs-empty { padding: 18px; text-align: center; color: #777; }
+.rs-modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.35); display: none; align-items: center; justify-content: center; padding: 16px; }
+.rs-modal.show { display: flex; }
+.rs-modal-card { background: #fff; border-radius: 10px; width: min(760px, 100%); max-height: 90vh; overflow: auto; padding: 14px 16px; box-shadow: 0 12px 40px rgba(0,0,0,.25); }
+.rs-modal-head, .rs-modal-foot { display: flex; align-items: center; gap: 10px; }
+.rs-modal-head strong { margin-right: auto; }
+.rs-modal-foot { justify-content: flex-end; margin-top: 12px; }
+.rs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; }
+.rs-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.btn.danger { color: #b00020; }
+
+/* The settings page and its two views use the hidden class; the old stylesheet
+   only defined it for .panel/.detail-panel. */
+.rs-page.hidden,
+#rs-settings-view.hidden,
+#rs-channels-view.hidden,
+.rs-page [hidden] { display: none !important; }
