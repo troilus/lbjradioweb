@@ -633,7 +633,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "catalogReload": "刷新列表",
   "flashPageDescription": "把固件写入电台。电台需先进入 DFU 模式（按住 PTT 开机）。",
   "flashPageNote": "<strong>注意：</strong> 刷固件会覆盖电台的主固件。请使用桌面版 Chrome / Edge / Opera；USB-C（Type-C）数据线或 K 头写频线均可，刷写过程中不要断开连接。",
-  "studio_nav_font": "刷写字库",
+  "studio_nav_font": "刷写字库、车次车型数据表",
   "fontPageNote": "<strong>注意：</strong> 字库只写入外部 flash，不触碰校准、信道和设置。用 USB-C（Type-C）数据线、正常开机即可，不需要刷机模式；写入约需半分钟，请不要断开连接。",
   "fontDescription": "把中文字库写入电台的外部 flash：16×16 位于 0x18E000（261,696 字节），8×8 位于 0x1CE000（65,424 字节）。只用 USB-C（Type-C）数据线、正常开机即可，不需要刷机模式；写入不会动校准、信道和设置。",
   "fontTargetsTitle": "字库位置",
