@@ -117,9 +117,10 @@
     }
   }
 
-  /* Write the module's UART baud.  The register survives power-off, so after
-   * the first connection this is usually a no-op.  Resolves to the baud now
-   * in effect (the read-back, or the value written when it cannot be read). */
+  /* Write the module's UART baud.  The register is volatile (back to 0 after
+   * the adapter loses power), so it is written again after every power-up;
+   * an already matching value is left alone.  Resolves to the baud now in
+   * effect (the read-back, or the value written when it cannot be read). */
   async function setModuleBaud(char, baud) {
     if ((await readModuleBaud(char)) === baud) return baud;
     const want = baudBytes(baud);

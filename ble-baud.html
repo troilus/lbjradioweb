@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-head BLE adapter — UART baud rate (AE10)</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 640px; margin: 24px auto; padding: 0 16px; }
+  h1 { font-size: 20px; }
+  code { background: #f2f2f2; padding: 1px 4px; border-radius: 3px; }
+  .row { display: flex; gap: 8px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  button { padding: 6px 14px; }
+  pre { background: #111; color: #ddd; padding: 10px; min-height: 120px; overflow: auto; }
+</style>
+</head>
+<body>
+<h1>BF_Writer K-head BLE adapter — UART baud rate</h1>
+<p>Writes register <code>0xAE10</code> (service <code>0xFF00</code>, little-endian uint32, Hz).
+<strong>The value is volatile: it is lost when the adapter is powered off</strong>, so write it
+again after every power-up. <code>38400</code> is the stock K1 / K5 V1 K-head rate, so the
+radio needs no change. <code>0</code> means unconfigured (the adapter forwards nothing).</p>
+<p id="status">Not connected.</p>
+<div class="row">
+  <button id="connect">Connect adapter</button>
+  <button id="read" disabled>Read AE10</button>
+</div>
+<div class="row">
+  <label>Rate
+    <select id="rate">
+      <option value="38400" selected>38400 (K1 / K5 V1 stock)</option>
+      <option value="9600">9600</option>
+      <option value="115200">115200</option>
+      <option value="custom">custom…</option>
+    </select>
+  </label>
+  <input id="custom" type="number" min="1200" max="3000000" value="38400" hidden>
+  <button id="write" disabled>Write AE10</button>
+</div>
+<pre id="log"></pre>
+<script>
+'use strict';
+const SERVICE = '0000ff00-0000-1000-8000-00805f9b34fb';
+const AE10 = '0000ae10-0000-1000-8000-00805f9b34fb';
+const $ = (id) => document.getElementById(id);
+let device = null;
+let ae10 = null;
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  $('log').textContent += `[${t}] ${msg}\n`;
+  $('log').scrollTop = $('log').scrollHeight;
+}
+function setEnabled(on) {
+  $('read').disabled = !on;
+  $('write').disabled = !on;
+  $('connect').disabled = on;
+}
+function showValue(u32) {
+  log(`AE10 = 0x${u32.toString(16).padStart(8, '0')}  (${u32} Hz)` +
+      (u32 === 0 ? '  <- unconfigured' : ''));
+}
+function targetRate() {
+  const sel = $('rate').value;
+  return sel === 'custom' ? parseInt($('custom').value, 10) : parseInt(sel, 10);
+}
+$('rate').addEventListener('change', () => {
+  $('custom').hidden = $('rate').value !== 'custom';
+});
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    log('Web Bluetooth is not available. Use Chrome / Edge over https or file://.');
+    return;
+  }
+  try {
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [SERVICE],
+    });
+    device.addEventListener('gattserverdisconnected', () => {
+      ae10 = null;
+      setEnabled(false);
+      $('status').textContent = 'Disconnected.';
+      log('Disconnected.');
+    });
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    ae10 = await service.getCharacteristic(AE10);
+    setEnabled(true);
+    $('status').textContent = 'Connected: ' + device.name;
+    log('Connected: ' + device.name);
+    await read();
+  } catch (e) {
+    log('Connect failed: ' + e);
+  }
+}
+
+async function read() {
+  if (!ae10) return;
+  try {
+    const dv = await ae10.readValue();
+    showValue(dv.getUint32(0, true));
+  } catch (e) {
+    log('Read failed: ' + e);
+  }
+}
+
+async function write() {
+  if (!ae10) return;
+  const rate = targetRate();
+  if (!Number.isInteger(rate) || rate < 1200 || rate > 3000000) {
+    log('Rate must be an integer between 1200 and 3000000 Hz.');
+    return;
+  }
+  const buf = new ArrayBuffer(4);
+  new DataView(buf).setUint32(0, rate, true);
+  try {
+    if (ae10.writeValueWithResponse) await ae10.writeValueWithResponse(buf);
+    else await ae10.writeValue(buf);
+    log(`Wrote ${rate} Hz (${[...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join(' ')}); reading back…`);
+    await read();
+  } catch (e) {
+    log('Write failed: ' + e);
+  }
+}
+
+$('connect').addEventListener('click', connect);
+$('read').addEventListener('click', read);
+$('write').addEventListener('click', write);
+</script>
+</body>
+</html>

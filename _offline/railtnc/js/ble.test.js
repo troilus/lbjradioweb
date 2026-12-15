@@ -167,7 +167,7 @@ test('K 头适配器：连接后先把 AE10 写成 38400（u32 LE），已经是
   assert.equal(link.baud, 38400);
   await link.close();
 
-  /* The register survives power-off: a second connection leaves it alone. */
+  /* An already matching value is left alone on a reconnect. */
   const again = makeKheadRadio();
   await again.config.writeValue(Uint8Array.from([0x00, 0x96, 0x00, 0x00]));
   again.baudWrites.length = 0;
