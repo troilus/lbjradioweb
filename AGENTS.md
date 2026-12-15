@@ -89,6 +89,23 @@
   不建表、不更新会话短块；车次字段只取数字，避免借用上一张详情的前缀显示成
   `C-----`。加载旧 localStorage 时会 `LbjStore.prune()` 清掉这类历史行。
 
+## 本地 APRS 英文页（`_offline/aprs/`）
+
+- 独立本地页面，不发布、不进 ZIP、不加导航：`_offline/aprs/index.html`（英文），
+  桌面 Chrome/Edge 可直接 `file://` 打开；安卓 `file://` 被拒 Web Bluetooth 时用
+  本地 HTTP（`python -m http.server`）打开。
+- 配合固件仓 `App/apps/kisstncble/` 的 `KISSTNCBLE.app`（纯 overlay，直驱 K 头
+  USART1/DMA，不改固件；K 头固定 38400）。`js/ble.js` 是 `_offline/railtnc/js/ble.js`
+  的 K 头精简版：只认 `0xFF00` 的 `FF02/FF01/AE10`，每次连接写 `AE10=38400`
+  （`00 96 00 00`），KISS 帧按 20 B 分片写 `FF02`，`FF01` 通知喂 `KissParser`。
+- 模块：`kiss.js`（KISS 分帧/转义）、`ax25.js`（AX.25 UI 帧，无 FCS）、
+  `aprs.js`（非压缩/压缩位置、状态、消息、对象、天气、遥测；未知类型保留原文）、
+  `ble.js`、`app.js`（收包表/详情、发位置/消息/状态，设置存 localStorage，收包只存
+  内存最多 300 条）。测试：`node --test _offline/aprs/js/*.test.js`。
+- 注意 APRS 消息 info 是 `:` + 9 字符收件人 + `:` + 正文（正文从下标 11 开始，
+  下标 10 是第二个冒号）；收件人不足 9 字符补空格。KISS 数据帧不带 FCS（电台
+  KISSTNCBLE 收时校验并剥离、发时加）。
+
 ## 固件归档
 
 `archive/` 下 K5/K6 V1 的 `k5lbj-*.bin` / `k5tdcs-*.bin` 一律发布 packed 镜像

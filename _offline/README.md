@@ -55,3 +55,19 @@ python _offline/build_zip.py --proxy socks5h://127.0.0.1:10810
   （38400 下一包 152 B 回复约 40 ms）。USB 仍是 200 ms 的 `setInterval`。
 - 页面能读到的只有链路本身；"没回包"分不清波特率不对和适配器没插好，所以
   失败提示只陈述这两种可能，不做结论（和 `ble-debug/` 的约定一致）。
+
+## 本地 APRS 英文页（`_offline/aprs/`）
+
+- 独立页面，只放本地：双击 `_offline/aprs/index.html` 打开（桌面 Chrome/Edge
+  的 `file://` 可用 Web Bluetooth；安卓 `file://` 被拒时用本地 HTTP 打开）。
+  不进 ZIP、不加站点导航。
+- 配合固件仓 `App/apps/kisstncble/` 的 `KISSTNCBLE.app`（纯 overlay，不改
+  固件；K 头 UART 固定 38400）：Web Bluetooth 连 BF_Writer CD22，每次连接写
+  `AE10 = 38400`，KISS 数据帧 20 B 分片写 `FF02`、从 `FF01` 收。
+- 页面功能：收包表（时间/源/目标路径/类型/摘要）、点开看解码字段和原始 AX.25、
+  发位置信标（支持浏览器定位）、发 APRS 消息、发状态；设置存 localStorage，
+  收包只存内存（最多 300 条），不联网。
+- `js/kiss.js` / `js/ax25.js` / `js/aprs.js` / `js/ble.js` / `js/app.js`，
+  测试 `node --test _offline/aprs/js/*.test.js`（KISS、AX.25、APRS、假 GATT
+  的 AE10/分片/回环/断连）。`js/ble.js` 是 `_offline/railtnc/js/ble.js` 的
+  K 头专用精简版（只服务 `0xFF00` 的 `FF02/FF01/AE10`）。

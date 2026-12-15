@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>APRS BLE TNC</title>
+  <link rel="stylesheet" href="css/app.css?v=1">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>APRS BLE TNC</h1>
+      <p class="sub">Web Bluetooth &rarr; BF_Writer CD22 K-head adapter &rarr; UV-K1 KISSTNCBLE</p>
+    </div>
+    <div class="conn">
+      <span id="status" class="pill off">DISCONNECTED</span>
+      <button id="btn-connect" type="button" class="btn primary">Connect BLE</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel packets">
+      <div class="panel-head">
+        <h2>Packets <span id="pkt-count" class="count">0</span></h2>
+        <button id="btn-clear" type="button" class="btn small">Clear</button>
+      </div>
+      <div class="table-wrap">
+        <table id="pkt-table">
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>From</th>
+              <th>To / Path</th>
+              <th>Type</th>
+              <th>Info</th>
+            </tr>
+          </thead>
+          <tbody id="pkt-body"></tbody>
+        </table>
+        <p id="pkt-empty" class="empty">No packets yet. Connect the BLE adapter, launch KISSTNCBLE on the radio, and listen on an APRS frequency (144.800 MHz FM in Region 1).</p>
+      </div>
+      <div id="pkt-detail" class="detail" hidden></div>
+    </section>
+
+    <aside class="panel side">
+      <div class="panel-head">
+        <h2>Station</h2>
+      </div>
+      <div class="form-row">
+        <label for="f-call">Callsign / SSID</label>
+        <input id="f-call" type="text" placeholder="N0CALL-9" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="form-row two">
+        <div>
+          <label for="f-dest">Destination</label>
+          <input id="f-dest" type="text" value="APRS" autocomplete="off" spellcheck="false">
+        </div>
+        <div>
+          <label for="f-path">Path</label>
+          <input id="f-path" type="text" value="WIDE1-1" autocomplete="off" spellcheck="false">
+        </div>
+      </div>
+
+      <div class="panel-head sub-head">
+        <h2>Position beacon</h2>
+      </div>
+      <div class="form-row two">
+        <div>
+          <label for="f-lat">Latitude</label>
+          <input id="f-lat" type="number" step="0.0001" min="-90" max="90" placeholder="48.1234">
+        </div>
+        <div>
+          <label for="f-lon">Longitude</label>
+          <input id="f-lon" type="number" step="0.0001" min="-180" max="180" placeholder="11.5678">
+        </div>
+      </div>
+      <div class="form-row">
+        <label for="f-comment">Comment</label>
+        <input id="f-comment" type="text" placeholder="UV-K1 KISSTNCBLE" maxlength="43" autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <button id="btn-geo" type="button" class="btn small">Use my location</button>
+        <button id="btn-pos" type="button" class="btn primary">Send position</button>
+      </div>
+
+      <div class="panel-head sub-head">
+        <h2>Message</h2>
+      </div>
+      <div class="form-row">
+        <label for="f-msgto">To</label>
+        <input id="f-msgto" type="text" placeholder="N0CALL-9" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="form-row">
+        <label for="f-msgtext">Text</label>
+        <input id="f-msgtext" type="text" placeholder="Hello from APRS" maxlength="67" autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <button id="btn-msg" type="button" class="btn primary">Send message</button>
+      </div>
+
+      <div class="panel-head sub-head">
+        <h2>Status</h2>
+      </div>
+      <div class="form-row">
+        <label for="f-status">Status text</label>
+        <input id="f-status" type="text" placeholder="Monitoring 144.800" maxlength="62" autocomplete="off">
+      </div>
+      <div class="btn-row">
+        <button id="btn-status" type="button" class="btn small">Send status</button>
+      </div>
+    </aside>
+  </main>
+
+  <section class="panel log-panel">
+    <div class="panel-head">
+      <h2>Log</h2>
+      <label class="check"><input id="chk-all" type="checkbox"> Show all BLE devices</label>
+    </div>
+    <div id="log" class="log"></div>
+  </section>
+
+  <footer class="foot">
+    Local page only: nothing is uploaded. The page writes <code>0xAE10 = 38400</code> to the adapter on every connection.
+    Put the radio VFO on an APRS frequency in FM, launch <strong>KISSTNCBLE</strong>, then connect.
+  </footer>
+
+  <script src="js/kiss.js?v=1"></script>
+  <script src="js/ax25.js?v=1"></script>
+  <script src="js/aprs.js?v=1"></script>
+  <script src="js/ble.js?v=1"></script>
+  <script src="js/app.js?v=1"></script>
+</body>
+</html>
