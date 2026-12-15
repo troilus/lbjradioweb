@@ -1,14 +1,11 @@
 {
-  "version": "0.0.9",
-  "versionCode": 9,
-  "published": "2026-12-14",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.0.9.apk",
+  "version": "0.0.10",
+  "versionCode": 10,
+  "published": "2026-12-15",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.0.10.apk",
   "notes": [
-    "修复无车次号的短报文被误当成车次，统一归入「仅原始码」并默认隐藏",
-    "新增检查更新：启动自动检查，设置里可手动检查并下载新版",
-    "新增交流反馈：可直接发邮件到 troilus@outlook.com",
-    "支持 K 头蓝牙写频器（K5V1/K1/K5V3，BF_Writer 等），自动设置模块串口 9600",
-    "卡片时间显示年月日",
-    "设置页补充 KENSPD 提示：K 头线 38400，蓝牙适配器 9600"
+    "K 头蓝牙适配器改用 38400：适配器模块串口自动写 38400",
+    "修复 K 头适配器连接时 AE10 写入失败/无回复：先读 AE10，等通知和 MTU 就绪后再握手",
+    "其余同 0.0.9：检查更新、交流反馈、无车次号记录归入仅原始码、卡片显示年月日"
   ]
 }
