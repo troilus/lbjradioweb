@@ -17,9 +17,9 @@
  * (indicate, radio -> host).  The same service also carries 0xAE01/0xAE02,
  * which are a BLE-level loopback (they echo whatever is written and never
  * reach the radio) and 0xAE10, the module's UART baud rate as a little-endian
- * uint32 in Hz.  Its power-on value is NOT 9600, and until 0xAE10 is written
+ * uint32 in Hz.  Its power-on value is NOT 38400, and until 0xAE10 is written
  * the bridge forwards nothing: the radio never answers.  The vendor app does
- * this on every connection ("写入波特率数据"); connect() below writes 9600
+ * this on every connection ("写入波特率数据"); connect() below writes 38400
  * before the link is handed back.  Picking the loopback pair instead makes
  * the link look alive while every frame is lost, so the pair is chosen
  * explicitly before the property fallback.
@@ -35,17 +35,18 @@
 
   /* K10 Pro module: the vendor APK's own transparent UART service. */
   const K10_SERVICE = 0xff12;
-  /* BF_Writer / K-head BLE bridge: the radio's K-head UART, 9600 8N1 on the
-   * adapter side (the radio's KENSPD must match it; BLE itself has no baud). */
+  /* BF_Writer / K-head BLE bridge: the radio's K-head UART, 38400 8N1 on the
+   * adapter side (the K1's stock K-head rate; BLE itself has no baud). */
   const KHEAD_WRITE = 0xff02;
   const KHEAD_NOTIFY = 0xff01;
   const LOOPBACK_WRITE = 0xae01;
   const LOOPBACK_NOTIFY = 0xae02;
   const CONFIG_CHAR = 0xae10;
   /* 0xAE10 holds the module's UART baud rate (u32 LE, Hz).  The K-head
-   * bridge ships at 00 00 00 00, which is not 9600; the vendor app writes the
-   * rate before the first frame, and so do we. */
-  const MODULE_BAUD = 9600;
+   * bridge ships at 00 00 00 00, which is not 38400; the vendor app writes the
+   * rate before the first frame, and so do we.  38400 is the K1's stock K-head
+   * rate, so the radio needs no menu change. */
+  const MODULE_BAUD = 38400;
 
   function bluetoothOf(options) {
     if (options && 'bluetooth' in options) return options.bluetooth || null;
@@ -203,7 +204,7 @@
       throw new Error('没有找到可写 + 可通知的透传特征');
     }
 
-    /* A long 0x0741 is 152 B, i.e. 158 ms on the bridge's 9600 UART; the
+    /* A long 0x0741 is 152 B, i.e. ~40 ms on the bridge's 38400 UART; the
      * dialect only changes the label and the poll pacing. */
     const dialect = (shortUuid(write.char.uuid) === KHEAD_WRITE ||
                      shortUuid(notify.char.uuid) === KHEAD_NOTIFY)

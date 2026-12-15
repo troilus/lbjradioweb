@@ -487,8 +487,8 @@
     /* A 0x0741 that arrives while a poll is outstanding is its reply; one that
      * arrives later came from the radio's own 10 ms push tick (v5.6.19).  The
      * 150 ms window is the same one the Android app uses.  A K-head bridge
-     * never pushes: everything it sends answers a poll, even when the 9600
-     * UART takes 158 ms to deliver a 152-byte reply. */
+     * never pushes: everything it sends answers a poll (a 152-byte reply takes
+     * ~40 ms at 38400). */
     const khead = state.link && state.link.dialect === 'khead';
     const push = khead ? false : !(Date.now() - state.lastPollAt <= 150);
     debugLog.body({
@@ -1302,8 +1302,8 @@
     }
   }
 
-  /* A K-head BLE bridge is a 9600 8N1 UART on the radio side: one 152-byte
-   * 0x0741 takes 158 ms, so the next poll must not overlap it.  The Android
+  /* A K-head BLE bridge is a 38400 8N1 UART on the radio side: one 152-byte
+   * 0x0741 takes ~40 ms, so the next poll must not overlap it.  The Android
    * app's loop is "poll, wait up to 150 ms for the reply, pad the cycle to
    * 200 ms"; USB keeps its plain 200 ms interval. */
   function startPolling() {
@@ -1457,9 +1457,9 @@
             ' / 通知 ' + shortUuidText(link.notifyUuid)
           : ''));
       if (link.dialect === 'khead') {
-        const baud = link.baud || 9600;
-        debugLog.note('模块串口 AE10 = ' + baud + '（连接时自动写入）；电台 KENSPD 需设为 ' +
-          baud + '；USB 直连不受影响');
+        const baud = link.baud || 38400;
+        debugLog.note('模块串口 AE10 = ' + baud + '（连接时自动写入）；电台 K 头保持 ' +
+          baud + '（K1 原厂即如此，无需改菜单）；USB 直连不受影响');
       }
     }
     scheduleDebug();
@@ -1638,11 +1638,11 @@
       note('已连接（' + linkLabel() + '）：电台解码，页面接收');
     } else if (link.dialect === 'khead') {
       /* link.baud is the value read back from 0xAE10; null means the module has
-       * no readable register, so do not claim 9600 there. */
+       * no readable register, so do not claim a rate there. */
       const baud = link.baud ? link.baud + ' 已设置' : '未读到';
       note('蓝牙已连接（K 头适配器，模块串口 ' + baud +
-           '），但电台没有应答：确认 KENSPD 已设为 9600、' +
-           '适配器已插好；USB 直连不受影响。');
+           '），但电台没有应答：确认电台 K 头是 ' + (link.baud || 38400) +
+           '（K1 原厂默认）、适配器已插好；USB 直连不受影响。');
     } else {
       note('蓝牙已连接（' + link.name + '），但电台没有应答；' +
            '确认蓝牙 TNC 桥已打开。');

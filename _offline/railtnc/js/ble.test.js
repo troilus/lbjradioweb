@@ -156,24 +156,24 @@ test('K 头适配器：选 FF02/FF01，不选 AE01/AE10 回环或配置口', asy
   assert.equal(channels.dialect, 'khead');
 });
 
-test('K 头适配器：连接后先把 AE10 写成 9600（u32 LE），已经是就不重写', async () => {
+test('K 头适配器：连接后先把 AE10 写成 38400（u32 LE），已经是就不重写', async () => {
   const radio = makeKheadRadio();
   const channels = await B.pickChannels(await radio.device.gatt.connect());
   assert.equal(channels.config, radio.config);
 
   const link = await B.connect({ device: radio.device, onData: () => {} });
   assert.equal(radio.baudWrites.length, 1);
-  assert.deepEqual(radio.baudWrites[0], Uint8Array.from([0x80, 0x25, 0x00, 0x00]));
-  assert.equal(link.baud, 9600);
+  assert.deepEqual(radio.baudWrites[0], Uint8Array.from([0x00, 0x96, 0x00, 0x00]));
+  assert.equal(link.baud, 38400);
   await link.close();
 
   /* The register survives power-off: a second connection leaves it alone. */
   const again = makeKheadRadio();
-  await again.config.writeValue(Uint8Array.from([0x80, 0x25, 0x00, 0x00]));
+  await again.config.writeValue(Uint8Array.from([0x00, 0x96, 0x00, 0x00]));
   again.baudWrites.length = 0;
   const link2 = await B.connect({ device: again.device, onData: () => {} });
   assert.equal(again.baudWrites.length, 0);
-  assert.equal(link2.baud, 9600);
+  assert.equal(link2.baud, 38400);
   await link2.close();
 });
 

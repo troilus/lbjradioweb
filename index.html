@@ -1116,12 +1116,21 @@
                             <div class="companion-changelog-body">
                                 <div class="companion-release-item">
                                     <div class="companion-release-head">
+                                        <strong>v1.0.2</strong>
+                                        <span>2026-12-15</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li>蓝牙连接时把适配器串口设为 38400（K1 原厂 K 头速率），电台无需改任何菜单，5.6.19 固件即可用。</li>
+                                        <li>实测 K1 在 38400 下 <code>0x0514</code> → <code>0x0515</code>；USB 直连不受影响。</li>
+                                    </ul>
+                                </div>
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
                                         <strong>v1.0.1</strong>
                                         <span>2026-12-14</span>
                                     </div>
                                     <ul class="companion-release-list">
                                         <li>新增「连接蓝牙」：支持 K 头蓝牙透传适配器（BF_Writer CD22 等），电脑不用插 USB 线也能接收解码页。</li>
-                                        <li>用蓝牙前，把电台菜单 <strong>SERVICE → KENSPD</strong> 设成 9600；USB 直连不受影响。</li>
                                         <li>蓝牙只在 Chrome / Edge 可用，Safari、Firefox、iOS 不支持 Web Bluetooth。</li>
                                     </ul>
                                 </div>
