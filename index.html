@@ -1097,6 +1097,22 @@
                             <div class="companion-changelog-body">
                                 <div class="companion-release-item">
                                     <div class="companion-release-head">
+                                        <strong>v0.1.0</strong>
+                                        <span>2026-12-16</span>
+                                    </div>
+                                    <ul class="companion-release-list">
+                                        <li><strong>界面改版</strong>：主界面只保留「记录 / 地图」，右上角 ☰ 打开右侧抽屉，里面是「时刻经由信息 / 设置 / 固件工具 / 频率编辑器 / 电台设置」；抽屉不能用滑动打开，子页面不再显示 ☰。</li>
+                                        <li><strong>机型设置</strong>：设置页第一个卡片选机型 —— K5/K6 V1 或 K1 / K5/K6 V3。没选机型时，固件工具、频率编辑器、电台设置都不可用，避免用错地址表。</li>
+                                        <li><strong>时刻经由信息</strong>（新）：一个搜索框同时查车次、车站、线路（结果分段显示）；车次详情是整页时刻表，和卡片里一样带车次列、换号站、调向标记；V997 这类变车次号码也能搜到 V996/V997；返回时先回到查询页，再退才离开。</li>
+                                        <li><strong>固件工具</strong>（测试版）：刷固件（V1 旧 bootloader / K1、K5V3 新 bootloader，.packed.bin 自动解包）、刷字库（16×16、8×8）、刷车型车次表（LBJT / LBJM，写入前校验）、导出校准（只导出，不导入）。</li>
+                                        <li><strong>线上加载</strong>：固件、字库、车型车次表现在都能直接从 lbj.xanyi.eu.org/archive 拉取，固件默认列当前机型最新 5 个（可展开全部），-dev / -test 版本标“测试”；接口限流时退回上次缓存，也可继续选本地文件。</li>
+                                        <li><strong>电台设置</strong>（测试版）：按机型读写 EEPROM（K1 约 45 项、V1 15 项，分收发/按键/音频/电源/显示/扫描/服务/LBJ），只写改过的块，写完提示重启。</li>
+                                        <li><strong>频率编辑器</strong>（测试版）：K1 1024 个信道、V1 200 个；可改频率、名称（GBK）、差频方向/偏移、功率、调制，也可以清空信道，只写有改动的。</li>
+                                        <li><strong>数据索引</strong>：升级后首次打开会自动为已下载的车次数据建立车站/线路索引，不用重新下载；新用户仍要先在“设置 → 车次/经由数据”更新一次。</li>
+                                    </ul>
+                                </div>
+                                <div class="companion-release-item">
+                                    <div class="companion-release-head">
                                         <strong>v0.0.11</strong>
                                         <span>2026-12-16</span>
                                     </div>
