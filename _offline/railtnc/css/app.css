@@ -696,6 +696,16 @@ canvas.wave {
 }
 .rs-item:first-of-type { border-top: none; }
 .rs-label { font-size: 13px; color: #222; }
+.rs-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: #fff3cd;
+  color: #8a6d3b;
+  font-size: 11px;
+  vertical-align: middle;
+}
 .rs-note { font-size: 12px; color: #777; }
 .rs-item-dirty { background: #fff8e1; }
 .rs-select, .rs-input, .rs-number {

@@ -143,6 +143,52 @@
 
   function opt(value, cn, en) { return { value, cn, en }; }
 
+  /* A select option whose label is already the radio's own display text. */
+  function rawOpt(value, label) { return opt(value, label, ''); }
+
+  function optionLabel(o) {
+    return (o.en && o.en !== o.cn) ? (o.cn + ' / ' + o.en) : o.cn;
+  }
+
+  function fmtMMSS(totalSec) {
+    const s = Math.max(0, Number(totalSec) | 0);
+    return String(Math.floor(s / 60)).padStart(2, '0') + 'm:' +
+      String(s % 60).padStart(2, '0') + 's';
+  }
+
+  /* Firmware prints DEDGAN as tenths of a dB: (value - 114) / 2 dB. */
+  function fmtSignedTenths(tenths) {
+    const neg = tenths < 0;
+    const a = Math.abs(tenths | 0);
+    return (neg ? '-' : '+') + String(Math.floor(a / 10)).padStart(2, '0') +
+      '.' + String(a % 10);
+  }
+
+  function rangeOptions(min, max, labelFn) {
+    const out = [];
+    for (let v = min; v <= max; v++) out.push(rawOpt(v, labelFn(v)));
+    return out;
+  }
+
+  function channelOptions(max, zeroLabel) {
+    const out = [];
+    if (zeroLabel !== undefined) out.push(rawOpt(0, zeroLabel));
+    for (let n = 1; n <= max; n++) out.push(rawOpt(n, 'M' + n));
+    return out;
+  }
+
+  function k1MicLabel(index) {
+    const table = [3, 8, 16, 24, 32, 40, 48, 56, 63];
+    const mic = table[index] !== undefined ? table[index] : table[4];
+    return '+' + Math.floor(mic / 2) + '.' + ((mic % 2) * 5) + 'dB';
+  }
+
+  function k5MicLabel(index) {
+    const table = [3, 8, 16, 24, 31];
+    const mic = table[index] !== undefined ? table[index] : table[4];
+    return '+' + Math.floor(mic / 2) + '.' + (mic % 2) + 'dB';
+  }
+
   function enumItem(id, cn, en, addr, mask, shift, options, group, noteText) {
     return {
       id, cn, en, group, note: noteText, kind: 'enum', addr, mask, shift, options,
@@ -169,8 +215,14 @@
     };
   }
 
-  function customItem(id, cn, en, group, noteText, get, set) {
-    return { id, cn, en, group, note: noteText, kind: 'custom', get, set };
+  function customItem(id, cn, en, group, noteText, get, set, options, extra) {
+    const item = {
+      id, cn, en, group, note: noteText,
+      kind: options ? 'enum' : 'custom', get, set
+    };
+    if (options) item.options = options;
+    if (extra) Object.assign(item, extra);
+    return item;
   }
 
   /* ====================================================================== */
@@ -185,14 +237,13 @@
       [11, 'VFO/信道', 'VFO/MEM'], [12, '模式', 'MODE'],
       [14, '接收模式', 'RX MODE'], [15, '仅主信道', 'MAIN ONLY'],
       [16, 'PTT', 'PTT'], [17, '宽/窄', 'WIDE/NARROW'],
-      [18, '背光', 'BACKLIGHT'], [19, '静音', 'MUTE'],
+      [19, '静音', 'MUTE'],
       [21, '提示音呼叫', 'TONE CALL'], [22, 'LBJ 窗口', 'LBJMSG'],
       [23, 'TDCS 窗口', 'TDCMSG'], [24, '消息窗口', 'MSGBOX']
     ];
     if (edition === 'fusion') {
       base.splice(8, 0, [8, '1750Hz', '1750Hz']);
     } else {
-      base.splice(8, 0, [8, '1750Hz', '1750Hz']);
       base.push([25, 'KLW 窗口', 'KLWMSG']);
     }
     return base.map((a) => opt(a[0], a[1], a[2]));
@@ -213,6 +264,50 @@
          opt(3, 'APRS', 'APRS')];
   }
 
+  function k1MonConfigured(m) {
+    for (const addr of [0xA0F0, 0xA0F6]) {
+      const w = m.u16(addr);
+      if ((w & 0x8000) && (w & 0x7FFF) <= 1023) return true;
+    }
+    return false;
+  }
+
+  function k1RxMode(m) {
+    const dual = m.u8(0xA00C);
+    if (dual === 0) return 0;
+    if (dual === 3 && k1MonConfigured(m)) return 2;
+    return 1;
+  }
+
+  function k1SetRxMode(m, v) {
+    const tx = m.u8(0xA0C3) & 1;
+    if (Number(v) === 0) {
+      m.setU8(0xA00C, 0); m.setU8(0xA00A, 0);
+    } else if (Number(v) === 2) {
+      const full = k1MonConfigured(m);
+      m.setU8(0xA00C, full ? 3 : tx + 1);
+      m.setU8(0xA00A, tx + 1);
+    } else {
+      m.setU8(0xA00C, tx + 1); m.setU8(0xA00A, tx + 1);
+    }
+  }
+
+  function k1MonGet(addr) {
+    return (m) => {
+      const w = m.u16(addr);
+      if (!(w & 0x8000)) return 0;
+      const ch = w & 0x7FFF;
+      return ch <= 1023 ? ch + 1 : 0;
+    };
+  }
+
+  function k1MonSet(addr) {
+    return (m, v) => {
+      const n = Number(v) | 0;
+      m.setU16(addr, n >= 1 && n <= 1024 ? (0x8000 | (n - 1)) : 0xFFFF);
+    };
+  }
+
   function k1Items() {
     const actions = k1Actions();
     const items = [];
@@ -220,41 +315,26 @@
 
     add(rangeItem('sql', '静噪', 'Squelch', 0xA001, 0, 9, 'radio'));
     add(customItem('rxmode', '接收模式', 'RX Mode', 'radio',
-      edition === 'fusion' ? 'MAIN ONLY / MAIN TX DUAL RX / FULL WATCH' : 'MAIN ONLY / MAIN TX DUAL RX',
-      (m) => {
-        const dual = m.u8(0xA00C);
-        if (dual === 0) return 0;
-        if (edition === 'fusion' && dual === 3) return 2;
-        return 1;
-      },
-      (m, v) => {
-        const tx = m.u8(0xA0C3) & 1;
-        if (Number(v) === 0) {
-          m.setU8(0xA00C, 0); m.setU8(0xA00A, 0);
-        } else if (Number(v) === 2) {
-          m.setU8(0xA00C, 3); m.setU8(0xA00A, tx + 1);
-        } else {
-          m.setU8(0xA00C, tx + 1); m.setU8(0xA00A, tx + 1);
-        }
-      },
-      edition === 'fusion'
-        ? [opt(0, '仅主信道', 'MAIN ONLY'), opt(1, '双守', 'MAIN TX DUAL RX'), opt(2, '全守', 'FULL WATCH')]
-        : [opt(0, '仅主信道', 'MAIN ONLY'), opt(1, '双守', 'MAIN TX DUAL RX')]));
-    add(rangeItem('tot', '发射超时', 'TxTOut', 0xA002, 5, 179, 'radio',
-      '选中值 5–179，对应 30 秒 – 15 分钟'));
+      '全守需先设置 MON3/MON4（Fusion / LBJRadio-font）',
+      k1RxMode, k1SetRxMode,
+      [opt(0, '仅主信道', 'MAIN ONLY'), opt(1, '双守', 'MAIN TX DUAL RX'),
+       opt(2, '全守', 'FULL WATCH')]));
+    add(enumItem('tot', '发射超时', 'TxTOut', 0xA002, 0xFF, 0,
+      rangeOptions(5, 179, (v) => fmtMMSS((v + 1) * 5)), 'radio'));
     add(enumItem('totalt', '发射超时提示', 'SetTOT', 0xA15E, 0xF0, 4,
       [opt(0, '关', 'OFF'), opt(1, '声音', 'SOUND'), opt(2, '可视', 'VISUAL'), opt(3, '全部', 'ALL')], 'radio'));
     add(enumItem('eotalt', '发射结束提示', 'SetEOT', 0xA15E, 0x0F, 0,
       [opt(0, '关', 'OFF'), opt(1, '声音', 'SOUND'), opt(2, '可视', 'VISUAL'), opt(3, '全部', 'ALL')], 'radio'));
-    add(rangeItem('keylock', '自动键盘锁', 'KeyLck', 0xA0AE, 0, 40, 'keys',
-      '0 = 关，1–40 每档 15 秒'));
+    add(enumItem('keylock', '自动键盘锁', 'KeyLck', 0xA0AE, 0xFF, 0,
+      rangeOptions(0, 40, (v) => v === 0 ? 'OFF' : fmtMMSS(v * 15)), 'keys'));
     add(enumItem('setlck', '锁键范围', 'SetLck', 0xA15D, 0x20, 5,
       [opt(0, '按键', 'KEYS'), opt(1, '按键+PTT', 'KEYS+PTT')], 'keys'));
     add(enumItem('setptt', '一键通模式', 'SetPTT', 0xA15F, 0x01, 0,
       [opt(0, 'Classic', 'CLASSIC'), opt(1, 'OnePush', 'ONEPUSH')], 'keys'));
-    add(rangeItem('mic', '麦克风增益', 'Mic', 0xA007, 0, 8, 'audio'));
-    add(rangeItem('batsav', '省电模式', 'BatSav', 0xA00B, 0, 5, 'power',
-      '0 = 关，1–5'));
+    add(enumItem('mic', '麦克风增益', 'Mic', 0xA007, 0xFF, 0,
+      rangeOptions(0, 8, k1MicLabel), 'audio'));
+    add(enumItem('batsav', '省电模式', 'BatSav', 0xA00B, 0xFF, 0,
+      rangeOptions(0, 5, (v) => v === 0 ? 'OFF' : '1:' + v), 'power'));
     add(enumItem('battxt', '电池显示', 'BatTxt', 0xA157, 0x0C, 2,
       [opt(0, '无', 'NONE'), opt(1, '电压', 'VOLTAGE'), opt(2, '百分比', 'PERCENT'), opt(3, '两者', 'BOTH')], 'display'));
     add(enumItem('battyp', '电池类型', 'BatTyp', 0xA0C4, 0xFF, 0,
@@ -265,8 +345,8 @@
       [opt(0, '频率', 'FREQ'), opt(1, '信道号', 'CHANNEL NUMBER'),
        opt(2, '名称', 'NAME'), opt(3, '名称+频率', 'NAME+FREQ')], 'display'));
     add(enumItem('ponmsg', '开机显示', 'POnMsg', 0xA0AF, 0xFF, 0, k1PonMsg(), 'display'));
-    add(rangeItem('bltime', '背光时间', 'BLTime', 0xA00D, 0, 61, 'display',
-      '0 = 关，1–60 每档 5 秒，61 = 常亮'));
+    add(enumItem('bltime', '背光时间', 'BLTime', 0xA00D, 0xFF, 0,
+      rangeOptions(0, 61, (v) => v === 0 ? 'OFF' : (v === 61 ? 'ON' : fmtMMSS(v * 5))), 'display'));
     add(enumItem('bltxrx', '收发背光', 'BLTxRx', 0xA157, 0xC0, 6,
       [opt(0, '关', 'OFF'), opt(1, '发射', 'TX'), opt(2, '接收', 'RX'), opt(3, '收发', 'TX/RX')], 'display'));
     add(rangeItem('blmin', '屏幕亮度最低', 'BLMin', 0xA008, 0, 9, 'display', '0–9', 0xF0, 4));
@@ -274,21 +354,28 @@
     add(boolItem('beep', '按键音', 'Beep', 0xA0A8, 0x01, 0, 'audio'));
     add(rangeItem('setctr', '对比度', 'SetCtr', 0xA15D, 1, 15, 'display', '1–15', 0x0F, 0));
     add(enumItem('setpwr', '发射功率档', 'SetPwr', 0xA15F, 0xF0, 4,
-      [opt(0, '<20m', '<20m'), opt(1, '125m', '125m'), opt(2, '250m', '250m'),
-       opt(3, '500m', '500m'), opt(4, '1W', '1'), opt(5, '2W', '2'), opt(6, '5W', '5')], 'power'));
+      [opt(0, 'LOW 1', '<20mW'), opt(1, 'LOW 2', '125mW'), opt(2, 'LOW 3', '250mW'),
+       opt(3, 'LOW 4', '500mW'), opt(4, 'LOW 5', '1W'), opt(5, 'MID', '2W'),
+       opt(6, 'HIGH', '5W')], 'power'));
     add(enumItem('roger', '提示音', 'Roger', 0xA0C1, 0xFF, 0, k1Roger(), 'audio'));
     add(boolItem('ste', '尾音消除', 'STE', 0xA00E, 0x01, 0, 'audio'));
-    add(rangeItem('rpste', '中继尾音', 'RP STE', 0xA0C2, 0, 10, 'audio', '0–10（×100ms）'));
-    add(boolItem('setnav', '导航键', 'SetNav', 0xA004, 0x40, 6, 'keys',
-      '关 = 左右（UV-K1），开 = 上下（UV-K5）'));
-    add(rangeItem('setvol', '音量/音频增益', 'SetVol', 0xB18E, 0, 63, 'audio', '0 = 关，1–63', 0xFF, 0));
-    add(rangeItem('dedgan', '解码增益', 'DEDGAN', 0xA158, 0, 123, 'lbj', '0 = 关，1–123'));
+    add(enumItem('rpste', '中继尾音', 'RP STE', 0xA0C2, 0xFF, 0,
+      rangeOptions(0, 10, (v) => v === 0 ? 'OFF' : v + '*100ms'), 'audio'));
+    add(enumItem('setnav', '导航键', 'SetNav', 0xA004, 0x40, 6,
+      [opt(0, '左右（UV-K1）', 'LEFT RIGHT UV-K1'),
+       opt(1, '上下（UV-K5）', 'UP DOWN UV-K5')], 'keys'));
+    add(enumItem('setvol', '音量/音频增益', 'SetVol', 0xB18E, 0xFF, 0,
+      rangeOptions(0, 63, (v) => v === 0 ? 'OFF' : String(v).padStart(2, '0')), 'audio'));
+    add(enumItem('dedgan', '解码增益', 'DEDGAN', 0xA158, 0xFF, 0,
+      rangeOptions(0, 123, (v) => v === 0 ? 'OFF' : fmtSignedTenths(5 * (v - 114))), 'lbj'));
     add(customItem('batcal', '电池校准', 'BatCal', 'service', '1500–3500',
       (m) => m.u16(0xB146),
-      (m, v) => m.setU16(0xB146, Math.max(1500, Math.min(3500, Number(v) | 0)))));
-    add(customItem('onecall', '一键呼叫信道', '1 Call', 'scan',
-      '1–' + (1024), (m) => (m.u16(0xA135) & 0x7FF) + 1,
-      (m, v) => m.setU16(0xA135, Math.max(0, Math.min(1023, (Number(v) | 0) - 1)))));
+      (m, v) => m.setU16(0xB146, Math.max(1500, Math.min(3500, Number(v) | 0))),
+      null, { min: 1500, max: 3500 }));
+    add(customItem('onecall', '一键呼叫信道', '1 Call', 'scan', 'M1–M1024',
+      (m) => (m.u16(0xA135) & 0x7FF) + 1,
+      (m, v) => m.setU16(0xA135, Math.max(0, Math.min(1023, (Number(v) | 0) - 1))),
+      channelOptions(1024)));
 
     /* side keys */
     add(enumItem('f1short', '侧键 1 短按', 'F1Shrt', 0xA0A9, 0xFF, 0, actions, 'keys'));
@@ -325,20 +412,10 @@
         [opt(0, '关', 'OFF'), opt(1, 'LED', 'LED'), opt(2, '声音', 'SOUND'), opt(3, '声音+LED', 'S+LED')], 'lbj'));
       add(boolItem('klwmut', 'KLW 解码静音', 'KLWMUT', 0xA0EB, 0x04, 2, 'lbj'));
     }
-    if (edition === 'fusion') {
-      add(customItem('mon3', '全守信道 3', 'MON3', 'lbj', '0 = --',
-        (m) => { const w = m.u16(0xA0F0); return (w & 0x8000) ? (w & 0x7FFF) + 1 : 0; },
-        (m, v) => {
-          const n = Number(v) | 0;
-          m.setU16(0xA0F0, n >= 1 && n <= 1024 ? (0x8000 | (n - 1)) : 0xFFFF);
-        }));
-      add(customItem('mon4', '全守信道 4', 'MON4', 'lbj', '0 = --',
-        (m) => { const w = m.u16(0xA0F6); return (w & 0x8000) ? (w & 0x7FFF) + 1 : 0; },
-        (m, v) => {
-          const n = Number(v) | 0;
-          m.setU16(0xA0F6, n >= 1 && n <= 1024 ? (0x8000 | (n - 1)) : 0xFFFF);
-        }));
-    }
+    add(customItem('mon3', '全守信道 3', 'MON3', 'lbj', 'M1–M1024，-- 为未设置',
+      k1MonGet(0xA0F0), k1MonSet(0xA0F0), channelOptions(1024, '--')));
+    add(customItem('mon4', '全守信道 4', 'MON4', 'lbj', 'M1–M1024，-- 为未设置',
+      k1MonGet(0xA0F6), k1MonSet(0xA0F6), channelOptions(1024, '--')));
     return items;
   }
 
@@ -357,31 +434,41 @@
     ];
   }
 
+  function k5RxMode(m) {
+    return (m.u8(0x0E7C) !== 0 || m.u8(0x0E7A) !== 0) ? 1 : 0;
+  }
+
+  function k5SetRxMode(m, v) {
+    const tx = (m.u8(0x0EAB) & 1);
+    m.setU8(0x0E7C, Number(v) ? tx + 1 : 0);
+    m.setU8(0x0E7A, Number(v) ? tx + 1 : 0);
+  }
+
   function k5Items() {
     const actions = k5Actions();
     const items = [];
     const add = (x) => items.push(x);
+    const addHidden = (x) => { x.hidden = true; items.push(x); };
     add(rangeItem('sql', '静噪', 'Squelch', 0x0E71, 0, 9, 'radio'));
-    add(customItem('rxmode', '接收模式', 'DWMode', 'radio', 'MAIN ONLY / MAIN TX DUAL RX',
-      (m) => (m.u8(0x0E7C) === 0 ? 0 : 1),
-      (m, v) => {
-        const tx = (m.u8(0x0EAB) & 1);
-        m.setU8(0x0E7C, Number(v) ? tx + 1 : 0);
-        m.setU8(0x0E7A, Number(v) ? tx + 1 : 0);
-      },
+    add(customItem('rxmode', '接收模式', 'DWMode', 'radio', '',
+      k5RxMode, k5SetRxMode,
       [opt(0, '仅主信道', 'MAIN ONLY'), opt(1, '双守', 'MAIN TX DUAL RX')]));
-    add(rangeItem('tot', '发射超时', 'TxTOut', 0x0E72, 5, 179, 'radio', '30 秒 – 15 分钟'));
-    add(enumItem('totalt', '发射超时提示', 'SetTOT', 0x1FF6, 0xF0, 4,
+    addHidden(enumItem('tot', '发射超时', 'TxTOut', 0x0E72, 0xFF, 0,
+      rangeOptions(5, 179, (v) => fmtMMSS((v + 1) * 5)), 'radio'));
+    addHidden(enumItem('totalt', '发射超时提示', 'SetTOT', 0x1FF6, 0xF0, 4,
       [opt(0, '关', 'OFF'), opt(1, '声音', 'SOUND'), opt(2, '可视', 'VISUAL'), opt(3, '全部', 'ALL')], 'radio'));
-    add(enumItem('eotalt', '发射结束提示', 'SetEOT', 0x1FF6, 0x0F, 0,
+    addHidden(enumItem('eotalt', '发射结束提示', 'SetEOT', 0x1FF6, 0x0F, 0,
       [opt(0, '关', 'OFF'), opt(1, '声音', 'SOUND'), opt(2, '可视', 'VISUAL'), opt(3, '全部', 'ALL')], 'radio'));
-    add(rangeItem('keylock', '自动键盘锁', 'KeyLck', 0x0E96, 0, 40, 'keys', '0 = 关，每档 15 秒'));
+    addHidden(enumItem('keylock', '自动键盘锁', 'KeyLck', 0x0E96, 0xFF, 0,
+      rangeOptions(0, 40, (v) => v === 0 ? 'OFF' : fmtMMSS(v * 15)), 'keys'));
     add(enumItem('setlck', '锁键范围', 'SetLck', 0x1FF5, 0x20, 5,
       [opt(0, '按键', 'KEYS'), opt(1, '按键+PTT', 'KEYS+PTT')], 'keys'));
-    add(enumItem('setptt', '一键通模式', 'SetPTT', 0x1FF7, 0x01, 0,
+    addHidden(enumItem('setptt', '一键通模式', 'SetPTT', 0x1FF7, 0x01, 0,
       [opt(0, 'Classic', 'CLASSIC'), opt(1, 'OnePush', 'ONEPUSH')], 'keys'));
-    add(rangeItem('mic', '麦克风增益', 'Mic', 0x0E77, 0, 4, 'audio'));
-    add(rangeItem('batsav', '省电模式', 'BatSav', 0x0E7B, 0, 5, 'power'));
+    add(enumItem('mic', '麦克风增益', 'Mic', 0x0E77, 0xFF, 0,
+      rangeOptions(0, 4, k5MicLabel), 'audio'));
+    add(enumItem('batsav', '省电模式', 'BatSav', 0x0E7B, 0xFF, 0,
+      rangeOptions(0, 5, (v) => v === 0 ? 'OFF' : '1:' + v), 'power'));
     add(enumItem('battxt', '电池显示', 'BatTxt', 0x0F47, 0x0C, 2,
       [opt(0, '无', 'NONE'), opt(1, '电压', 'VOLTAGE'), opt(2, '百分比', 'PERCENT')], 'display'));
     add(enumItem('battyp', '电池类型', 'BatTyp', 0x0EAC, 0xFF, 0,
@@ -389,22 +476,22 @@
     add(enumItem('chdisp', '信道显示', 'ChDisp', 0x0E79, 0xFF, 0,
       [opt(0, '频率', 'FREQ'), opt(1, '信道号', 'CHANNEL NUMBER'),
        opt(2, '名称', 'NAME'), opt(3, '名称+频率', 'NAME+FREQ')], 'display'));
-    add(rangeItem('bltime', '背光时间', 'BLTime', 0x0E7D, 0, 61, 'display', '0 = 关，1–60 ×5s，61 = 常亮'));
-    add(enumItem('bltxrx', '收发背光', 'BLTxRx', 0x0F47, 0xC0, 6,
+    add(enumItem('bltime', '背光时间', 'BLTime', 0x0E7D, 0xFF, 0,
+      rangeOptions(0, 61, (v) => v === 0 ? 'OFF' : (v === 61 ? 'ON' : fmtMMSS(v * 5))), 'display'));
+    addHidden(enumItem('bltxrx', '收发背光', 'BLTxRx', 0x0F47, 0xC0, 6,
       [opt(0, '关', 'OFF'), opt(1, '发射', 'TX'), opt(2, '接收', 'RX'), opt(3, '收发', 'TX/RX')], 'display'));
-    add(rangeItem('blmin', '屏幕亮度最低', 'BLMin', 0x0E78, 0, 9, 'display', '0–9', 0xF0, 4));
-    add(rangeItem('blmax', '屏幕亮度最高', 'BLMax', 0x0E78, 1, 10, 'display', '1–10', 0x0F, 0));
-    add(boolItem('beep', '按键音', 'Beep', 0x0E90, 0x01, 0, 'audio'));
-    add(rangeItem('setctr', '对比度', 'SetCtr', 0x1FF5, 1, 15, 'display', '1–15', 0x0F, 0));
-    add(enumItem('setpwr', '发射功率档', 'SetPwr', 0x1FF7, 0xF0, 4,
-      [opt(0, '<20m', '<20m'), opt(1, '125m', '125m'), opt(2, '250m', '250m'),
-       opt(3, '500m', '500m'), opt(4, '1W', '1'), opt(5, '2W', '2'), opt(6, '5W', '5')], 'power'));
+    addHidden(rangeItem('blmin', '屏幕亮度最低', 'BLMin', 0x0E78, 0, 9, 'display', '0–9', 0xF0, 4));
+    addHidden(rangeItem('blmax', '屏幕亮度最高', 'BLMax', 0x0E78, 1, 10, 'display', '1–10', 0x0F, 0));
+    addHidden(boolItem('beep', '按键音', 'Beep', 0x0E90, 0x01, 0, 'audio'));
+    addHidden(rangeItem('setctr', '对比度', 'SetCtr', 0x1FF5, 1, 15, 'display', '1–15', 0x0F, 0));
     add(customItem('batcal', '电池校准', 'BatCal', 'service', '1600–2200',
       (m) => m.u16(0x1F46),
-      (m, v) => m.setU16(0x1F46, Math.max(1600, Math.min(2200, Number(v) | 0)))));
-    add(customItem('onecall', '一键呼叫信道', '1 Call', 'scan', '1–200',
-      (m) => (m.u8(0x0E70) & 0xFF) + 1,
-      (m, v) => m.setU8(0x0E70, Math.max(0, Math.min(199, (Number(v) | 0) - 1)))));
+      (m, v) => m.setU16(0x1F46, Math.max(1600, Math.min(2200, Number(v) | 0))),
+      null, { min: 1600, max: 2200 }));
+    addHidden(customItem('onecall', '一键呼叫信道', '1 Call', 'scan', 'M1–M200',
+      (m) => { const raw = m.u8(0x0E70); return (raw <= 199 ? raw : 0) + 1; },
+      (m, v) => m.setU8(0x0E70, Math.max(0, Math.min(199, (Number(v) | 0) - 1))),
+      channelOptions(200)));
     add(enumItem('f1short', '侧键 1 短按', 'F1Shrt', 0x0E91, 0xFF, 0, actions, 'keys'));
     add(enumItem('f1long', '侧键 1 长按', 'F1Long', 0x0E92, 0xFF, 0, actions, 'keys'));
     add(enumItem('f2short', '侧键 2 短按', 'F2Shrt', 0x0E93, 0xFF, 0, actions, 'keys'));
@@ -479,7 +566,7 @@
     if (item.kind === 'enum') {
       const select = el('select', { class: 'rs-select' });
       for (const option of item.options) {
-        select.appendChild(new Option(option.cn + ' / ' + option.en, String(option.value)));
+        select.appendChild(new Option(optionLabel(option), String(option.value)));
       }
       select.value = String(item.value);
       select.addEventListener('change', () => setSettingsValue(item, Number(select.value)));
@@ -500,11 +587,20 @@
       });
       return input;
     }
-    const input = el('input', { class: 'rs-number', type: 'number', step: '1' });
+    const attrs = { class: 'rs-number', type: 'number', step: '1' };
+    if (item.min !== undefined) attrs.min = String(item.min);
+    if (item.max !== undefined) attrs.max = String(item.max);
+    const input = el('input', attrs);
     input.value = String(item.value);
     input.addEventListener('change', () => {
       let value = Number(input.value);
       if (!Number.isFinite(value)) value = item.value;
+      if (item.min !== undefined || item.max !== undefined) {
+        const min = item.min !== undefined ? item.min : -Infinity;
+        const max = item.max !== undefined ? item.max : Infinity;
+        value = Math.max(min, Math.min(max, Math.round(value)));
+        input.value = String(value);
+      }
       setSettingsValue(item, value);
     });
     return input;
@@ -533,6 +629,9 @@
         const row = el('div', { class: 'rs-item', 'data-rs-item': item.id });
         const label = el('label', { class: 'rs-label' },
           item.cn + ' / ' + item.en);
+        if (item.hidden) {
+          label.appendChild(el('span', { class: 'rs-badge' }, '隐藏设置'));
+        }
         const control = buildControl(item);
         row.appendChild(label);
         row.appendChild(control);
@@ -1239,4 +1338,13 @@
   }
 
   global.RailRadioSettings = { init, open, close, onDisconnect };
-})(window);
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+      __test: {
+        Mem, k1Items, k5Items, k1Actions, k5Actions, k1RxMode, k1SetRxMode,
+        detectModel, detectEdition,
+        selectEdition: (name) => { edition = name; }
+      }
+    };
+  }
+})(typeof window !== 'undefined' ? window : globalThis);
