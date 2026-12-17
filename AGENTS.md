@@ -189,6 +189,9 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
   （固件默认最新 5 个，-dev/-test 标“测试”，接口限流回退缓存）；电台设置（按机型
   读写 EEPROM，只写改过的块）；频率编辑器（K1 1024 / V1 200 个信道，只写改动）。
   程序会话由 RadioToolLink 独占，进入工具会先断开接收链路。
+- 0.1.1：工具页支持 K 头 BLE 适配器（进入暂停 0x0740 轮询、退出恢复；刷固件先监听 0x0518
+  最多 60 秒，无应答则中止并提示改用 USB）；时刻经由信息支持「A B」区间查询（stop_index
+  自连接，先 A 后 B，显示发到时刻/历时/区间 km/站数）；「列车预警」改名「列车接近预警」。
 
 下载页是站内工具页（`data-route="companion"`，`js/view-companion.js` +
 `css/companion.css`）：复用 `catalog.loadApks()` 从 archive 根目录取最新 APK，
