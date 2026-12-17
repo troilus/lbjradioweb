@@ -375,22 +375,50 @@
     return digits >= 6;
   }
 
+  /* "D" + "000846" -> "D846" (leading zeroes dropped), exactly like the
+   * Android app's RailTrainType.displayTrain().  A bare number stays bare. */
+  function displayTrain(prefix, digits) {
+    const p = String(prefix || '').replace(/[^A-Za-z]/g, '');
+    let d = String(digits == null ? '' : digits).replace(/[^0-9]/g, '');
+    d = d.replace(/^0+/, '');
+    if (!d) d = '0';
+    return p ? p + d : d;
+  }
+
+  function entryTrainNo(e) {
+    if (!e) return '--';
+    if (e.trainKey) return displayTrain(e.pref, e.trainKey);
+    if (e.sessTrainKey) return displayTrain(e.pref, e.sessTrainKey) + '*';
+    return '--';
+  }
+
+  function entryShownSpeed(e) {
+    if (!e) return '-';
+    return e.speed && e.speed !== '-' ? e.speed : (e.sessSpeed || '-');
+  }
+
+  function entryShownKm(e) {
+    if (!e) return '-';
+    return e.km && e.km !== '-' ? e.km : (e.sessKm || '-');
+  }
+
   function parseMsg(m, state) {
     const a = m.addr;
     const len = m.bcd.length;
     const b = m.bcd;
-    /* Classification is by address, exactly like the resident's
-     * page_has_detail(): 1234001/1234002 carry the detail block as soon as
-     * they hold 15 characters, and a page that lost its tail is a truncated
-     * detail, never a short block.  regOk only gates the model/registration
-     * display; it must not reclassify the page. */
-    const det = hasdet(a, len);
-    const merged = det && len >= DET_MERGED;
-    const start = merged ? len - DET_NIB : 0;
-    const d = b.slice(start);
-    const okReg = det && regOk(d.slice(4, 12));
-    const sb = merged ? b : (det ? state.sess : b);
-    const have = merged || (det ? state.sessValid : len >= 15);
+    /* Same classification as the Android app's RailRecord.lbj(): only the
+     * four report addresses (1233999..1234002) carry short/detail halves;
+     * the rest of the LBJ family is kept raw-only and never becomes a train. */
+    const report = isLbj(a);
+    const merged = report && len >= DET_MERGED;
+    const detailPage = report && a >= 1234001 && len >= DET_MIN;
+    const shortPage = report && a <= 1234000 && len >= DET_MIN;
+    const hasDetail = merged || detailPage;
+    const hasShort = merged || shortPage;
+    const shortCells = merged ? b.slice(0, 15) : (hasShort ? b : '');
+    const detailCells = merged ? b.slice(len - DET_NIB) : (hasDetail ? b : '');
+    const d = detailCells;
+    const sb = shortCells;
 
     const e = {
       addr: a,
@@ -398,52 +426,80 @@
       err: m.err,
       cor: m.cor,
       bcd: b,
-      det,
+      len,
+      report,
+      det: hasDetail,
       merged,
-      have,
+      hasShort,
+      hasDetail,
+      have: hasShort || hasDetail,
       time: m.time || Date.now(),
       rssi: m.rssi || 0,
       tMs: m.tMs || 0,
       wave: m.wave || null,
+      dir: m.func === 1 ? '下行' : m.func === 3 ? '上行' : '--',
     };
 
-    if (det) {
+    if (hasDetail) {
       const pref = decodePref(d);
-      if (pref) {
-        state.pref = pref;
-        e.pref = pref;
-      }
+      if (pref) e.pref = pref;
       e.route = decodeRoute(d);
       e.lon = putdms(d.slice(30), 3, 'E');
       e.lat = putdms(d.slice(39), 2, 'N');
       e.lonDeg = dmsToDeg(d.slice(30), 3, 'E');
       e.latDeg = dmsToDeg(d.slice(39), 2, 'N');
-      if (okReg) {
+      if (d.length >= 12 && bcdpad(d.slice(4, 12), 8)) {
         e.modelCode = digv(d.slice(4), 3);
         e.model = modelName(e.modelCode);
         e.reg = d.slice(4, 12);
       }
     }
 
-    if (have) {
+    if (hasShort) {
       const digits = digitsOf(sb.slice(0, 6));
       e.trainKey = digits;
-      e.trainNo = digits ? (state.pref || '') + digits : '--';
+      e.trainNumber = digits ? parseInt(digits, 10) : 0;
       e.speed = putspd(sb.slice(6, 9));
       e.km = bcdpad(sb.slice(10, 15), 5) ? putkm(sb.slice(10, 15)) : '-';
-      e.dir = m.func === 1 ? '下行' : m.func === 3 ? '上行' : '--';
-      e.train = e.trainNo + ' ' + e.dir;
     } else {
-      e.trainNo = '--';
-      e.train = '--';
       e.trainKey = '';
-      e.dir = m.func === 1 ? '下行' : m.func === 3 ? '上行' : '--';
+      e.trainNumber = 0;
       e.speed = '-';
       e.km = '-';
     }
 
+    /* A detail page has no train number of its own.  Like the Android app,
+     * borrow the session's last short block for DISPLAY only (sessTrainKey);
+     * it is never the page's merge key. */
+    if (hasDetail && !hasShort && state && state.sessValid &&
+        state.sess && state.sess.length >= 15) {
+      const ss = state.sess;
+      const digits = digitsOf(ss.slice(0, 6));
+      if (digits) e.sessTrainKey = digits;
+      if (bcdpad(ss.slice(6, 9), 3)) e.sessSpeed = String(digv(ss.slice(6, 9), 3));
+      if (bcdpad(ss.slice(10, 15), 5)) e.sessKm = putkm(ss.slice(10, 15));
+    }
+
+    /* Quality: more than half the cells lost is low quality unless the short
+     * block's first 9 cells are mostly intact (Android's RailRecord.lbj). */
+    let lost = 0;
+    for (let i = 0; i < b.length; i++) if (b[i] === '?') lost++;
+    let ownShortOk = false;
+    if (b.length >= 15 && hasShort) {
+      let bad = 0;
+      for (let i = 0; i < 9; i++) if (b[i] === '?') bad++;
+      ownShortOk = bad <= 2;
+    }
+    const low = 2 * lost > b.length && !ownShortOk;
+    e.quality = (hasShort || hasDetail) ? (low ? 1 : 0) : 2;
+    e.rawOnly = e.quality === 2 || !(e.trainNumber > 0);
+    e.trainNo = e.trainKey ? displayTrain(e.pref, e.trainKey) : '--';
+    e.displayTrain = entryTrainNo(e);
+    e.shownSpeed = entryShownSpeed(e);
+    e.shownKm = entryShownKm(e);
     return e;
   }
+
   function mergeMsg(a, b) {
     const n = Math.max(a.bcd.length, b.bcd.length);
     let s = '';
@@ -469,11 +525,82 @@
     };
   }
 
+  const MERGE_TRAIN_MS = 10 * 60 * 1000;
+
+  function inWindow(a, b, ms) {
+    return Math.abs((a || 0) - (b || 0)) <= (ms == null ? 2000 : ms);
+  }
+
+  function regCompatible(a, b) {
+    return !a.reg || !b.reg || a.reg === b.reg;
+  }
+
+  /* Fold a newer page into a card, Android RailRecord.merge() rules: short
+   * and detail own disjoint fields, so each side only writes what it carries.
+   * A detail page without its own short half must never wipe the card's
+   * speed/km/train number, and an older page must not overwrite the newest
+   * RSSI. */
+  function mergeEntry(ent, e) {
+    if (e.time >= (ent.time || 0)) {
+      ent.time = e.time;
+      ent.rssi = e.rssi;
+    }
+    ent.hits = (ent.hits || 1) + 1;
+    ent.quality = Math.max(ent.quality || 0, e.quality || 0);
+    if (!ent.sessTrainKey && e.sessTrainKey) {
+      ent.sessTrainKey = e.sessTrainKey;
+      ent.sessSpeed = e.sessSpeed;
+      ent.sessKm = e.sessKm;
+    }
+    if (e.hasShort) {
+      ent.hasShort = true;
+      if (!ent.lastShortTime || e.time > ent.lastShortTime) ent.lastShortTime = e.time;
+      if (e.trainKey) {
+        ent.trainKey = e.trainKey;
+        ent.trainNumber = e.trainNumber;
+      }
+      if (e.dir && e.dir !== '--') ent.dir = e.dir;
+      if (e.speed && e.speed !== '-') ent.speed = e.speed;
+      if (e.km && e.km !== '-') ent.km = e.km;
+      if (e.func != null) ent.func = e.func;
+      if (e.addr) ent.addr = e.addr;
+    }
+    if (e.hasDetail) {
+      ent.hasDetail = true;
+      if (!ent.lastDetailTime || e.time > ent.lastDetailTime) ent.lastDetailTime = e.time;
+      if (e.pref) ent.pref = e.pref;
+      if (e.reg) ent.reg = e.reg;
+      if (e.model && e.model !== '--') {
+        ent.model = e.model;
+        ent.modelCode = e.modelCode;
+      }
+      if (e.route) ent.route = e.route;
+      if (e.lon != null) {
+        ent.lon = e.lon;
+        ent.lonDeg = e.lonDeg;
+      }
+      if (e.lat != null) {
+        ent.lat = e.lat;
+        ent.latDeg = e.latDeg;
+      }
+      if (e.addr) ent.addr = e.addr;
+    }
+    ent.det = e.det;
+    ent.merged = e.merged;
+    ent.err = e.err;
+    ent.cor = e.cor;
+    ent.rawOnly = ent.quality === 2 || !(ent.trainNumber > 0);
+    ent.trainNo = ent.trainKey ? displayTrain(ent.pref, ent.trainKey) : '--';
+    ent.displayTrain = entryTrainNo(ent);
+    ent.shownSpeed = entryShownSpeed(ent);
+    ent.shownKm = entryShownKm(ent);
+  }
+
   class LbjStore {
     constructor() {
       this.entries = [];
       this.raw = [];
-      this.state = { sess: '', sessValid: false, pref: '' };
+      this.state = { sess: '', sessValid: false };
       this.nextId = 1;
       this.version = 0;
       this.lastVerdict = '';
@@ -482,19 +609,82 @@
     clear() {
       this.entries.length = 0;
       this.raw.length = 0;
+      this.state.sess = '';
+      this.state.sessValid = false;
       this.nextId = 1;
       this.version = (this.version || 0) + 1;
     }
 
-    /* Older page loads created table rows for filler short pages ("C-----"):
-     * a page with no train digits, no registration and no speed/km has nothing
-     * to show.  Drop those rows on load; the raw list keeps the pages. */
+    /* Older page loads predate the Android-aligned fields: convert them so a
+     * restored store neither double-cards nor hides everything.  A detail-only
+     * card used to carry the borrowed session number as its own trainKey;
+     * move it back to sessTrainKey and let coalesce() fold it into the real
+     * card when one is nearby. */
+    migrate() {
+      for (const e of this.entries) {
+        if (e.hasShort === undefined) {
+          const wasDet = !!e.det;
+          const wasMerged = !!e.merged;
+          e.hasShort = wasMerged || !wasDet;
+          e.hasDetail = wasDet;
+          if (wasDet && !wasMerged && e.trainKey) {
+            e.sessTrainKey = e.trainKey;
+            if (e.speed && e.speed !== '-') e.sessSpeed = e.speed;
+            if (e.km && e.km !== '-') e.sessKm = e.km;
+            e.trainKey = '';
+            e.trainNumber = 0;
+            e.speed = '-';
+            e.km = '-';
+          }
+          e.quality = (e.hasShort || e.hasDetail) ? (e.quality || 0) : 2;
+          e.hits = e.hits || 1;
+        }
+        e.rawOnly = e.quality === 2 || !(e.trainNumber > 0);
+        e.trainNo = e.trainKey ? displayTrain(e.pref, e.trainKey) : '--';
+        e.displayTrain = entryTrainNo(e);
+        e.shownSpeed = entryShownSpeed(e);
+        e.shownKm = entryShownKm(e);
+      }
+    }
+
+    /* Fold old duplicates on load, Android RailRepository.coalesceLoaded():
+     * same train within ten minutes and never across disagreeing
+     * registrations. */
+    coalesce() {
+      let removed = 0;
+      let i = 0;
+      while (i < this.entries.length) {
+        const keep = this.entries[i];
+        const keptTrain = keep.trainKey || keep.sessTrainKey || '';
+        if (!keptTrain) { i++; continue; }
+        let j = i + 1;
+        while (j < this.entries.length) {
+          const other = this.entries[j];
+          const otherTrain = other.trainKey || other.sessTrainKey || '';
+          const dup = otherTrain && otherTrain === keptTrain &&
+            inWindow(keep.time, other.time, MERGE_TRAIN_MS) &&
+            regCompatible(keep, other);
+          if (dup) {
+            this.entries.splice(j, 1);
+            mergeEntry(keep, other);
+            removed++;
+          } else {
+            j++;
+          }
+        }
+        i++;
+      }
+      if (removed) this.version = (this.version || 0) + 1;
+      return removed;
+    }
+
+    /* Drop rows that carry nothing: no train number, no detail, no speed or
+     * km post (old filler short pages, raw-only noise). */
     prune() {
       const before = this.entries.length;
       this.entries = this.entries.filter((e) => {
-        if (e.det) return true;
-        if (/\d/.test(String(e.trainNo || ''))) return true;
-        if (e.reg) return true;
+        if (e.hasDetail || e.trainKey || e.reg) return true;
+        if (e.sessTrainKey) return true;
         if (e.speed && e.speed !== '-') return true;
         if (e.km && e.km !== '-') return true;
         return false;
@@ -505,24 +695,63 @@
       return before - this.entries.length;
     }
 
+    /* Android RailRepository.entryIndex(): the fresh short page that just
+     * arrived, then the 8-digit registration, then the borrowed session train
+     * (10 min, registrations must agree), then the 6-digit train number, then
+     * a short-only page pairing with a detail-only card within 2 s. */
+    indexOf(e) {
+      const list = this.entries;
+      if (e.hasDetail && !e.hasShort) {
+        let i = list.findIndex((x) => x.hasShort && !x.hasDetail &&
+          inWindow(x.lastShortTime || x.time, e.time));
+        if (i >= 0) return i;
+        i = list.findIndex((x) => x.hasShort &&
+          inWindow(x.lastShortTime || x.time, e.time) && regCompatible(x, e));
+        if (i >= 0) return i;
+      }
+      if (e.reg) {
+        const i = list.findIndex((x) => x.reg === e.reg);
+        if (i >= 0) return i;
+      }
+      if (e.hasDetail && !e.hasShort && e.sessTrainKey) {
+        const i = list.findIndex((x) => x.trainKey &&
+          x.trainKey === e.sessTrainKey &&
+          inWindow(x.time, e.time, MERGE_TRAIN_MS) && regCompatible(x, e));
+        if (i >= 0) return i;
+      }
+      if (e.trainKey) {
+        const i = list.findIndex((x) => x.trainKey && x.trainKey === e.trainKey);
+        if (i >= 0) return i;
+      }
+      if (e.hasShort && !e.hasDetail) {
+        const i = list.findIndex((x) => x.hasDetail && !x.hasShort &&
+          inWindow(e.time, x.lastDetailTime || x.time));
+        if (i >= 0) return i;
+      }
+      return -1;
+    }
+
     upsert(m) {
       this.lastVerdict = '';
       if (!inLbj(m.addr)) {
         this.lastVerdict = 'addr';
         return null;
       }
-      const e = parseMsg(m, this.state);
-      if (e.trainKey &&
-          global.RailProtocol.blockedTrain(parseInt(e.trainKey, 10))) {
-        this.lastVerdict = 'blocked';
-        const ent = this.entries.find((x) => !x.trainKey &&
-                                          Math.abs(e.time - x.time) < 2000);
-        if (ent) {
-          this.entries = this.entries.filter((x) => x !== ent);
-          this.raw = this.raw.filter((x) => ent.raw.indexOf(x) < 0);
-        }
+      /* 1234008 is the time broadcast, not a train report (Android skips it
+       * before parsing). */
+      if (m.addr === 1234008) {
+        this.lastVerdict = 'time';
         return null;
       }
+      /* Military train numbers are filtered on the raw page before parsing,
+       * like Android's isBlockedRaw(). */
+      const rawDigits = digitsOf(String(m.bcd || '').slice(0, 6));
+      if (rawDigits && global.RailProtocol.blockedTrain(parseInt(rawDigits, 10))) {
+        this.lastVerdict = 'blocked';
+        return null;
+      }
+      const e = parseMsg(m, this.state);
+
       /* Every page reaches the raw list, whatever its verdict: the resident's
        * page_commit() calls raw_push() before the more-than-half-lost gate,
        * and the raw page exists to show the bad pages too. */
@@ -530,85 +759,46 @@
       if (this.raw.length > 200) this.raw.length = 200;
       this.version = (this.version || 0) + 1;
 
-      /* More than half the characters lost is a slicer that slipped a bit,
-       * not a report (the resident's page_commit() drops it the same way).  A
-       * short block whose train and speed survived is kept: a lost km post
-       * must not hide the two rows the operator reads. */
-      let lost = 0;
-      for (let i = 0; i < m.bcd.length; i++) if (m.bcd[i] === '?') lost++;
-      if (2 * lost > m.bcd.length) {
-        const ownShort = (m.bcd.length >= 65) ||
-          (!hasdet(m.addr, m.bcd.length) && m.bcd.length >= 15);
-        let keep = false;
-        if (ownShort) {
-          let bad = 0;
-          for (let i = 0; i < 9; i++) if (m.bcd[i] === '?') bad++;
-          keep = bad <= 2;
-        }
-        if (!keep) {
-          this.lastVerdict = 'low';
-          return null;
-        }
-      }
-      /* A short page whose payload is only filler ("----- --- -----") carries
-       * no train, speed or km post: BCH is fine, but there is nothing to show
-       * and nothing to merge.  Keep it in the raw list, not in the table (the
-       * table row used to appear as "C-----" with the prefix borrowed from an
-       * older detail page). */
-      if (!e.det && !e.trainKey && e.speed === '-' && e.km === '-') {
-        this.lastVerdict = 'empty';
-        return null;
-      }
-      /* The short half is remembered only after the gate, as in the resident:
-       * a page that lost more than half its characters must not become the
-       * next detail's train/speed/km.  A filler page must not poison the
-       * session either. */
+      /* The short half is remembered after the gate, as in the Android app:
+       * a filler page must not poison the session either. */
       if ((m.addr === 1233999 || m.addr === 1234000) && m.bcd.length >= 15 &&
           digitsOf(m.bcd.slice(0, 6))) {
         this.state.sess = m.bcd.slice(0, 15);
         this.state.sessValid = true;
       }
-      let ent = null;
 
-      if (e.reg) {
-        ent = this.entries.find((x) => x.reg === e.reg);
-        if (!ent && e.trainKey) {
-          ent = this.entries.find((x) => x.trainKey === e.trainKey);
-        }
-        if (!ent) {
-          ent = this.entries.find((x) => !x.reg &&
-                                  Math.abs(e.time - x.time) < 2000);
-        }
-      } else if (e.trainKey) {
-        ent = this.entries.find((x) => x.trainKey === e.trainKey);
-        if (!ent) {
-          ent = this.entries.find((x) => !x.trainKey &&
-                                  Math.abs(e.time - x.time) < 2000);
-        }
-      } else {
-        ent = this.entries.find((x) => Math.abs(e.time - x.time) < 2000);
-      }
-
-      if (!ent) {
-        ent = { id: this.nextId++, time: e.time, raw: [] };
+      const idx = this.indexOf(e);
+      let ent;
+      if (idx < 0) {
+        ent = Object.assign({}, e, {
+          id: this.nextId++, time: e.time, hits: 1, raw: [e],
+        });
         this.entries.push(ent);
         this.lastVerdict = 'new';
       } else {
+        ent = this.entries[idx];
+        mergeEntry(ent, e);
+        if (!ent.raw.some((p) => p.bcd === e.bcd)) {
+          ent.raw.unshift(e);
+          if (ent.raw.length > 20) ent.raw.length = 20;
+        }
         this.lastVerdict = 'merge';
       }
 
-      const keys = ['train', 'trainNo', 'trainKey', 'dir', 'speed', 'km', 'model',
-                    'modelCode', 'reg', 'route', 'lon', 'lat', 'lonDeg',
-                    'latDeg', 'pref', 'det', 'merged', 'bcd', 'addr', 'func',
-                    'rssi', 'tMs', 'wave'];
-      for (const k of keys) {
-        if (e[k] !== undefined && e[k] !== null) ent[k] = e[k];
+      /* A registration card born from a detail page alone adopts the fresh
+       * short-only card from the same report (Android upsert). */
+      if (e.hasDetail && e.reg && !ent.hasShort) {
+        const sh = this.entries.findIndex((x) => x !== ent && x.hasShort &&
+          !x.hasDetail && inWindow(x.lastShortTime || x.time, e.time));
+        if (sh >= 0) {
+          const shortOnly = this.entries.splice(sh, 1)[0];
+          mergeEntry(ent, shortOnly);
+          for (const p of shortOnly.raw || []) {
+            if (!ent.raw.some((q) => q.bcd === p.bcd)) ent.raw.unshift(p);
+          }
+          if (ent.raw.length > 20) ent.raw.length = 20;
+        }
       }
-      ent.time = e.time;
-      ent.err = e.err;
-      ent.cor = e.cor;
-      ent.raw.unshift(e);
-      if (ent.raw.length > 20) ent.raw.length = 20;
       return ent;
     }
   }
@@ -694,7 +884,8 @@
   const api = {
     LbjRx, LbjDecoder, LbjStore, bchSyn, bchDec, bchDecSoft, pc32,
     inLbj, isLbj, hasdet, parseMsg, mergeMsg, decodeRoute, putdms, dmsToDeg,
-    modelName,
+    modelName, displayTrain, entryTrainNo, entryShownSpeed, entryShownKm,
+    mergeEntry, inWindow, regCompatible,
   };
   global.RailLbj = api;
   if (typeof module !== 'undefined') module.exports = api;

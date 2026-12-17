@@ -34,6 +34,8 @@
     pos: null,
     detail: { open: false, entry: null, kind: null, selected: null },
     showAll: false,
+    showRawOnly: false,             /* Android default: hide raw-only cards  */
+    pausedHidden: false,            /* BLE poll paused while page is hidden  */
     mapCtrl: null,
     mapData: null,
     lastVer: '',
@@ -186,7 +188,10 @@
    * newest row before the "new card" baseline is taken, so restored data
    * neither shows duplicates nor flashes. */
   if (state.tdcsStore.coalesce) state.tdcsStore.coalesce();
-  /* And drop LBJ rows that were only a filler short page ("C-----"). */
+  /* Old LBJ rows predate the Android-aligned fields: migrate, fold the old
+   * duplicates, then drop rows that carry nothing. */
+  if (state.lbjStore.migrate) state.lbjStore.migrate();
+  if (state.lbjStore.coalesce) state.lbjStore.coalesce();
   if (state.lbjStore.prune) state.lbjStore.prune();
 
   /* Restored entries are not "new": only a page that arrives after this load
@@ -229,6 +234,28 @@
 
   function tdcsTrain(m) {
     return String(m.trainNo).padStart(7, '0');
+  }
+
+  /* Card / table train label, Android style: D + 000846 -> D846. */
+  function tdcsDisplay(e) {
+    if (!e) return '--';
+    return RailLbj.displayTrain(clsText(e.cls), e.trainNo);
+  }
+
+  function lbjTrain(e) {
+    if (!e) return '--';
+    if (RailLbj.entryTrainNo) return RailLbj.entryTrainNo(e);
+    return e.trainNo || '--';
+  }
+
+  function shownSpeed(e) {
+    if (RailLbj.entryShownSpeed) return RailLbj.entryShownSpeed(e);
+    return e.speed || '-';
+  }
+
+  function shownKm(e) {
+    if (RailLbj.entryShownKm) return RailLbj.entryShownKm(e);
+    return e.km || '-';
   }
 
   /* The timetable key is the printed series prefix + number.  A bare number
@@ -546,14 +573,15 @@
         tMs: 0, wave: null,
       });
       const verdict = ent
-        ? (ent.id === beforeId ? '新卡 #' : '并入 #') + ent.id
+        ? (ent.id === beforeId ? '新卡 #' : '并入 #') + ent.id +
+          (ent.rawOnly ? '（仅原始码）' : '')
         : state.lbjStore.lastVerdict === 'blocked'
           ? '丢弃（军列）'
           : state.lbjStore.lastVerdict === 'addr'
             ? '不入表（非报告地址）'
-            : state.lbjStore.lastVerdict === 'empty'
-              ? '空页（无数据）'
-              : '丢弃（丢字过多）';
+            : state.lbjStore.lastVerdict === 'time'
+              ? '丢弃（授时页）'
+              : '丢弃';
       debugLog.ingest(lbjIngestText(r), verdict);
     } else if (r.type === 'tdcs') {
       const m = RailTdcs.parse(r.frame);
@@ -716,16 +744,17 @@
   }
 
   function renderLbj() {
-    const tb = document.querySelector('#lbj-table tbody');
-    tb.textContent = '';
+    const all = state.lbjStore.entries.slice().sort((a, b) => b.time - a.time);
+    const rows = state.showRawOnly ? all : all.filter((e) => !e.rawOnly);
     const showDist = !!state.pos;
     const th = $('lbj-th-dist');
     if (th) th.hidden = !showDist;
-    const rows = state.lbjStore.entries.slice().sort((a, b) => b.time - a.time);
+    const tb = document.querySelector('#lbj-table tbody');
+    tb.textContent = '';
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="' + (showDist ? 13 : 12) +
-        '" class="empty">等待 LBJ 数据...</td></tr>';
-      return;
+        '" class="empty">' + (all.length ? '暂无完整记录（可勾选“显示原始码”）' :
+        '等待 LBJ 数据...') + '</td></tr>';
     }
     let newest = state.lastNewLbj;
     for (const e of rows) {
@@ -735,10 +764,10 @@
       tr.innerHTML =
         `<td>${fmtTime(e.time)}</td>` +
         `<td>${esc(lbjType(e))}</td>` +
-        `<td class="num">${esc(e.trainNo || '--')}</td>` +
+        `<td class="num">${esc(lbjTrain(e))}</td>` +
         `<td>${esc(e.dir || '--')}</td>` +
-        `<td class="num">${esc(e.speed || '-')}</td>` +
-        `<td class="num">${esc(e.km || '-')}</td>` +
+        `<td class="num">${esc(shownSpeed(e))}</td>` +
+        `<td class="num">${esc(shownKm(e))}</td>` +
         `<td>${esc(e.model || '--')}${e.modelCode == null ? '' : ' (' + e.modelCode + ')'}</td>` +
         `<td class="num">${esc(e.reg || '--')}</td>` +
         `<td>${esc(e.route || '--')}</td>` +
@@ -749,7 +778,54 @@
       tr.addEventListener('click', () => showLbjDetail(e));
       tb.appendChild(tr);
     }
+    renderLbjCards(rows, all.length);
     state.lastNewLbj = newest;
+  }
+
+  /* Mobile card list: the same entries as the desktop table, laid out like
+   * the Android app's cards.  CSS decides which of the two is visible. */
+  function renderLbjCards(rows, total) {
+    const box = $('lbj-cards');
+    if (!box) return;
+    box.textContent = '';
+    if (!rows.length) {
+      const d = document.createElement('div');
+      d.className = 'rc-empty';
+      d.textContent = total ? '暂无完整记录（可勾选“显示原始码”）' : '等待 LBJ 数据...';
+      box.appendChild(d);
+      return;
+    }
+    for (const e of rows) {
+      const card = document.createElement('div');
+      card.className = 'rec-card' + (e.id > state.lastNewLbj ? ' flash' : '');
+      const type = lbjType(e);
+      const model = (e.model && e.model !== '--')
+        ? e.model + (e.modelCode == null ? '' : ' (' + e.modelCode + ')')
+        : '--';
+      card.innerHTML =
+        `<div class="rc-top">` +
+          `<span class="rc-train">${esc(lbjTrain(e))}</span>` +
+          `<span class="rc-dir">${esc(e.dir || '--')}</span>` +
+          (type ? `<span class="rc-type">${esc(type)}</span>` : '') +
+          `<span class="rc-time mono">${fmtTime(e.time)}</span>` +
+        `</div>` +
+        `<div class="rc-mid">` +
+          `<span><b>${esc(shownSpeed(e))}</b> km/h</span>` +
+          `<span>${esc(shownKm(e))}</span>` +
+          `<span>${esc(model)}</span>` +
+          `<span class="mono">${esc(e.reg || '--')}</span>` +
+          (e.route ? `<span>${esc(e.route)}</span>` : '') +
+        `</div>` +
+        `<div class="rc-bot mono">` +
+          `<span>${e.addr}</span>` +
+          `<span>${e.rssi} dBm</span>` +
+          (state.pos ? `<span>${esc(fmtDist(lbjDistance(e)))}</span>` : '') +
+          `<span>${pageKind(e)}${e.hits > 1 ? ' ×' + e.hits : ''}</span>` +
+          (e.err ? '<span class="bad">!</span>' : (e.cor ? '<span class="warn">*</span>' : '')) +
+        `</div>`;
+      card.addEventListener('click', () => showLbjDetail(e));
+      box.appendChild(card);
+    }
   }
 
   /* Every page that was folded into this card, oldest first, each with the
@@ -790,13 +866,15 @@
   }
 
   function lbjFieldsHtml(e) {
-    return `<h3>${esc(e.trainNo || '--')} ${esc(e.dir || '')} ${esc(lbjType(e))}</h3>` +
+    const borrow = !e.trainKey && e.sessTrainKey ? '（借用上一短页，仅显示）' : '';
+    return `<h3>${esc(lbjTrain(e))} ${esc(e.dir || '')} ${esc(lbjType(e))}</h3>` +
       '<dl>' +
+      `<dt>车次</dt><dd>${esc(lbjTrain(e))}${borrow}</dd>` +
       `<dt>类型</dt><dd>${esc(lbjType(e) || '--')}</dd>` +
-      `<dt>页</dt><dd>${pageKind(e)}</dd>` +
+      `<dt>页</dt><dd>${pageKind(e)}${e.hits > 1 ? ' · ×' + e.hits : ''}</dd>` +
       `<dt>地址</dt><dd>${e.addr} · func ${e.func} · ${verdict(e)}</dd>` +
-      `<dt>速度</dt><dd>${esc(e.speed || '-')} km/h</dd>` +
-      `<dt>公里标</dt><dd>${esc(e.km || '-')}</dd>` +
+      `<dt>速度</dt><dd>${esc(shownSpeed(e))} km/h</dd>` +
+      `<dt>公里标</dt><dd>${esc(shownKm(e))}</dd>` +
       `<dt>车型</dt><dd>${esc(e.model || '--')} (${e.modelCode == null ? '--' : e.modelCode})</dd>` +
       `<dt>车号</dt><dd>${esc(e.reg || '--')}</dd>` +
       `<dt>线路</dt><dd>${esc(e.route || '--')}</dd>` +
@@ -815,12 +893,11 @@
   }
 
   function renderTdcs() {
+    const rows = state.tdcsStore.entries.slice().sort((a, b) => b.time - a.time);
     const tb = document.querySelector('#tdcs-table tbody');
     tb.textContent = '';
-    const rows = state.tdcsStore.entries.slice().sort((a, b) => b.time - a.time);
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="22" class="empty">等待 TDCS 数据...</td></tr>';
-      return;
     }
     let newest = state.lastNewTdcs;
     for (const e of rows) {
@@ -831,7 +908,7 @@
         `<td>${fmtTime(e.time)}</td>` +
         `<td>${esc(tdcsType(e))}</td>` +
         `<td>${esc(clsText(e.cls))}</td>` +
-        `<td class="num">${tdcsTrain(e)}</td>` +
+        `<td class="num">${esc(tdcsDisplay(e))}</td>` +
         `<td>${esc(RailTdcs.sigName(e.sig))}</td>` +
         `<td>${esc(RailTdcs.sigTypeName(e.sigType))}</td>` +
         `<td>${esc(RailTdcs.crewName(e.crew))}</td>` +
@@ -853,14 +930,53 @@
       tr.addEventListener('click', () => showTdcsDetail(e));
       tb.appendChild(tr);
     }
+    renderTdcsCards(rows);
     state.lastNewTdcs = newest;
   }
 
+  function renderTdcsCards(rows) {
+    const box = $('tdcs-cards');
+    if (!box) return;
+    box.textContent = '';
+    if (!rows.length) {
+      const d = document.createElement('div');
+      d.className = 'rc-empty';
+      d.textContent = '等待 TDCS 数据...';
+      box.appendChild(d);
+      return;
+    }
+    for (const e of rows) {
+      const card = document.createElement('div');
+      card.className = 'rec-card' + (e.id > state.lastNewTdcs ? ' flash' : '');
+      const type = tdcsType(e);
+      card.innerHTML =
+        `<div class="rc-top">` +
+          `<span class="rc-train">${esc(tdcsDisplay(e))}</span>` +
+          (type ? `<span class="rc-type">${esc(type)}</span>` : '') +
+          `<span class="rc-time mono">${fmtTime(e.time)}</span>` +
+        `</div>` +
+        `<div class="rc-mid">` +
+          `<span><b>${e.speed}</b> km/h</span>` +
+          `<span>${esc(fmtKm(e))}</span>` +
+          `<span>${esc(tdcsLoco(e))}</span>` +
+          `<span>${esc(RailTdcs.sigName(e.sig))}</span>` +
+        `</div>` +
+        `<div class="rc-bot mono">` +
+          `<span>${e.cars} 辆</span>` +
+          `<span>${e.weight} t</span>` +
+          `<span>${e.rssi} dBm</span>` +
+          `<span>×${e.hits || 1}</span>` +
+        `</div>`;
+      card.addEventListener('click', () => showTdcsDetail(e));
+      box.appendChild(card);
+    }
+  }
+
   function tdcsFieldsHtml(e) {
-    return `<h3>${tdcsTrain(e)} ${esc(tdcsType(e) || '--')} ${esc(RailTdcs.sigName(e.sig))}</h3>` +
+    return `<h3>${esc(tdcsDisplay(e))} ${esc(tdcsType(e) || '--')} ${esc(RailTdcs.sigName(e.sig))}</h3>` +
       '<dl>' +
       `<dt>类型</dt><dd>${esc(tdcsType(e) || '--')}</dd>` +
-      `<dt>车次</dt><dd>${tdcsTrain(e)}</dd>` +
+      `<dt>车次</dt><dd>${esc(tdcsDisplay(e))}（${tdcsTrain(e)}）</dd>` +
       `<dt>信号</dt><dd>${esc(RailTdcs.sigName(e.sig))} / ${esc(RailTdcs.sigTypeName(e.sigType))}</dd>` +
       `<dt>本补</dt><dd>${esc(RailTdcs.crewName(e.crew))}</dd>` +
       `<dt>车次种类</dt><dd>${esc(clsText(e.cls))}</dd>` +
@@ -930,8 +1046,11 @@
 
   function renderRouteColumn(no) {
     const e = state.detail.entry;
+    const lbj = state.detail.kind === 'lbj';
+    const entryKm = e ? (lbj ? shownKm(e) : e.km) : '';
+    const entrySpeed = e ? (lbj ? shownSpeed(e) : e.speed) : '';
     const key = String(no || state.detail.selected ||
-                        (e && e.trainNo) || '');
+                        (e && (lbj ? lbjTrain(e) : tdcsDisplay(e))) || '');
     const info = globalThis.RailGeo ? RailGeo.trainInfo(key) : null;
     let html;
     if (!info) {
@@ -940,12 +1059,12 @@
         '<dl>' +
         `<dt>类型</dt><dd>${esc(lbjType(e) || '--')}</dd>` +
         `<dt>线路</dt><dd>${esc((e && e.route) || '--')}</dd>` +
-        `<dt>公里标</dt><dd>${esc((e && e.km) || '--')}</dd>` +
-        `<dt>速度</dt><dd>${esc((e && e.speed) || '--')} km/h</dd>` +
+        `<dt>公里标</dt><dd>${esc(entryKm || '--')}</dd>` +
+        `<dt>速度</dt><dd>${esc(entrySpeed || '--')} km/h</dd>` +
         `<dt>时间</dt><dd>${fmtDateTime(e && e.time)}</dd>` +
         '</dl>';
     } else {
-      const km = parseKm(e && e.km);
+      const km = parseKm(entryKm);
       let here = -1;
       if (km != null) {
         let best = Infinity;
@@ -1005,12 +1124,13 @@
     state.detail.kind = kind;
     state.detail.selected = trainKeyOf(e, kind);
     const title = kind === 'lbj'
-      ? `${e.trainNo || '--'} ${e.dir || ''} ${lbjType(e)}`
-      : `${tdcsTrain(e)} ${tdcsType(e) || ''}`;
+      ? `${lbjTrain(e)} ${e.dir || ''} ${lbjType(e)}`
+      : `${tdcsDisplay(e)} ${tdcsType(e) || ''}`;
     $('detail-title').textContent = title.trim();
     $('detail-fields').innerHTML = kind === 'lbj'
       ? lbjFieldsHtml(e) : tdcsFieldsHtml(e);
     $('detail-panel').classList.remove('hidden');
+    document.body.classList.add('detail-open');
     renderRouteColumn();
 
     if (kind !== 'lbj') {
@@ -1034,6 +1154,7 @@
     state.detail.open = false;
     state.detail.entry = null;
     $('detail-panel').classList.add('hidden');
+    document.body.classList.remove('detail-open');
     if (state.mapCtrl) state.mapCtrl.show(false);
   }
 
@@ -1601,6 +1722,7 @@
     state.lastSeq = null;
     state.lastMode = null;
     state.connected = true;
+    state.pausedHidden = false;
     state.rssiHistory.length = 0;
     setLinkButtons(true);
     updateControls();
@@ -1649,6 +1771,7 @@
       } catch (e) { /* already closed */ }
     }
     state.connected = false;
+    state.pausedHidden = false;
     state.report = false;
     state.fwVer = '';
     state.legacy = null;
@@ -1767,7 +1890,7 @@
 
   function onBleClosed() {
     if (state.link && state.link.kind === 'ble') {
-      endSession('蓝牙连接已断开');
+      endSession('蓝牙连接已断开，点“连接蓝牙”重连');
     }
   }
 
@@ -1833,6 +1956,16 @@
 
   $('btn-connect').addEventListener('click', connect);
   $('btn-disconnect').addEventListener('click', disconnect);
+  /* Phones have no Web Serial: hide the USB button instead of failing on
+   * every tap, and point the operator at Bluetooth. */
+  if (!('serial' in navigator)) {
+    const usbBtn = $('btn-connect');
+    if (usbBtn) {
+      usbBtn.hidden = true;
+      usbBtn.disabled = true;
+    }
+    note('手机请点“连接蓝牙”（需 HTTPS）；电脑可用 USB 或蓝牙');
+  }
   const btnBle = $('btn-ble');
   if (btnBle) {
     btnBle.disabled = !RailBle.supported();
@@ -1899,6 +2032,14 @@
       if (ev.target.checked) note('正在加载在线地图（会向高德请求瓦片）');
     });
   }
+  const showRaw = $('show-rawonly');
+  if (showRaw) {
+    showRaw.checked = state.showRawOnly;
+    showRaw.addEventListener('change', (ev) => {
+      state.showRawOnly = !!ev.target.checked;
+      scheduleTables();
+    });
+  }
   const showAll = $('show-all');
   if (showAll) {
     showAll.checked = state.showAll;
@@ -1942,7 +2083,51 @@
   function tickClock() {
     const el = $('chip-clock');
     if (el) el.textContent = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    const age = $('chip-age');
+    if (age) {
+      if (!state.connected) {
+        age.textContent = '';
+        age.hidden = true;
+      } else {
+        age.hidden = false;
+        if (!state.lastReportMs) {
+          age.textContent = '无记录';
+        } else {
+          const s = Math.max(0, Math.round((Date.now() - state.lastReportMs) / 1000));
+          age.textContent = s < 1 ? '刚收到' : s + ' s 前';
+        }
+      }
+    }
   }
+
+  /* Phones suspend BLE while the tab is in the background.  Pause the K-head
+   * poll (and stop overlapping writes) while hidden, then re-handshake and
+   * resume polling when the page comes back. */
+  document.addEventListener('visibilitychange', () => {
+    if (!state.connected || !state.link) return;
+    const ble = state.link.kind === 'ble';
+    if (document.hidden) {
+      if (ble) {
+        state.pausedHidden = true;
+        stopPolling();
+      }
+      return;
+    }
+    if (!state.pausedHidden) return;
+    state.pausedHidden = false;
+    if (ble) {
+      handshake(900, state.encrypted).then((ok) => {
+        if (!ok && state.connected) return handshake(900, false);
+        return ok;
+      }).then((ok) => {
+        if (!ok && state.connected) {
+          note('蓝牙已恢复，但电台没有应答，可点“重新连接”');
+        }
+      }).catch(() => {});
+    } else {
+      startPolling();
+    }
+  });
   tickClock();
   const clockTimer = setInterval(tickClock, 1000);
   if (clockTimer && clockTimer.unref) clockTimer.unref();
@@ -1955,7 +2140,7 @@
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
     openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
     trainKeyOf, ensureMapData, linkLabel, handshake, endSession,
-    debugLog, renderDebug, scheduleDebug,
+    debugLog, renderDebug, scheduleDebug, tdcsDisplay, lbjTrain, shownSpeed, shownKm,
   };
 
   /* Radio-settings page transport.  Kept separate from RailTncApp so the page

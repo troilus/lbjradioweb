@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LBJ固件伴侣</title>
-<link rel="stylesheet" href="css/app.css?v=16">
+<link rel="stylesheet" href="css/app.css?v=17">
 <meta http-equiv="cache-control" content="no-store">
 </head>
 <body>
@@ -15,6 +15,7 @@
     <span class="chip" id="chip-usb">NO LINK</span>
     <span class="chip" id="chip-mode">LBJ</span>
     <span class="chip" id="chip-rssi">-- dBm</span>
+    <span class="chip" id="chip-age" hidden title="距最后一条记录">--</span>
     <canvas id="rssi-chart" class="rssi-chart" width="128" height="28"
             title="RSSI"></canvas>
   </div>
@@ -35,13 +36,15 @@
       <button class="tab" data-tab="tdcs">TDCS</button>
       <button class="tab" data-tab="raw">原始 / 调试</button>
     </div>
-    <span id="conn-note" class="note">双击本页即可用，浏览器要桌面版 Chrome / Edge；手机 Chrome 可走蓝牙。</span>
+    <span id="conn-note" class="note">电脑用 Chrome / Edge（USB 或蓝牙）；手机用 Chrome 点“连接蓝牙”。</span>
     <div class="pos-control">
+      <label class="show-rawonly" title="显示没有车次号的原始页卡片（默认隐藏，和安卓一样）"><input type="checkbox" id="show-rawonly"> 显示原始码</label>
       <button id="btn-geo" class="btn">定位</button>
     </div>
   </section>
 
   <section id="panel-lbj" class="panel">
+    <div id="lbj-cards" class="card-list"></div>
     <div class="table-wrap">
       <table id="lbj-table">
         <thead>
@@ -59,6 +62,7 @@
   </section>
 
   <section id="panel-tdcs" class="panel hidden">
+    <div id="tdcs-cards" class="card-list"></div>
     <div class="table-wrap">
       <table id="tdcs-table">
         <thead>
@@ -218,9 +222,9 @@
 <script src="js/geo_route.js?v=15"></script>
 <script src="js/map.js?v=15"></script>
 <script src="js/train_type.js?v=15"></script>
-<script src="js/lbj.js?v=16"></script>
+<script src="js/lbj.js?v=17"></script>
 <script src="js/tdcs.js?v=15"></script>
 <script src="js/rail_log.js?v=15"></script>
-<script src="js/app.js?v=22"></script>
+<script src="js/app.js?v=23"></script>
 </body>
 </html>
