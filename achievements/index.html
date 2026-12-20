@@ -476,6 +476,13 @@
     "distinct.kmRound100": "整百公里标个数",
     "distinct.kmRound1000": "整千公里标个数",
     "distinct.specialNums": "特殊数字总数",
+    "distinct.bureaus": "担当局段数",
+    "distinct.bureauGroups": "铁路局集团数",
+    "distinct.trainModels": "时刻表列车车型数",
+    "time.runMax": "车次最长运行时长 (分钟)",
+    "time.runMin": "车次最短运行时长 (分钟)",
+    "time.totalKmMax": "车次全程最远里程 (km)",
+    "time.stopsMax": "单趟最多停靠站数",
     /* per-page facts used by repeatable achievements */
     "page.lbj.speed": "本页接近预警速度",
     "page.lbj.km": "本页接近预警公里标",
@@ -560,6 +567,7 @@
     return days;
   }
   var DEMO_STATE = {
+    name: "示例用户",
     owner: "7f3a9c2e-4b1d-4e8a-9c6f-1a2b3c4d5e6f",
     counters: {
       "count.all": 1856, "count.lbj": 1312, "count.tdcs": 544,
@@ -570,14 +578,16 @@
       "lbj.maxRssi": -48, "tdcs.maxRssi": -46,
       "lbj.maxHits": 7, "tdcs.maxHits": 23,
       "time.night": 23, "time.weekend": 312,
+      "time.runMax": 1925, "time.runMin": 11, "time.totalKmMax": 3222, "time.stopsMax": 42,
       "geo.latMax": 39.9, "geo.latMin": 30.2, "geo.lonMax": 121.5, "geo.lonMin": 103.8
     },
     distinct: {
-      models: 23, routes: 17, trainTypes: 19, namedLocos: 3,
+      models: 23, routes: 17, trainTypes: 19, namedLocos: 4,
       lbjModels: 15, lbjRoutes: 17, lbjPrefixes: 9, lbjTrains: 126,
       tdcsClasses: 8, tdcsLocoTypes: 21, tdcsStations: 34, tdcsSigs: 6, tdcsCrews: 4,
       allTrains: 214, specialNums: 12, trainRepdigit: 2, locoRepdigit: 3, kmSeq: 1,
-      lbjAddrs: 4, lbjCells: 9
+      lbjAddrs: 4, lbjCells: 9,
+      bureaus: 14, bureauGroups: 6, trainModels: 5
     },
     days: demoDays(),
     hours: 0x3F7DFF, /* 18 of 24 hours covered */
@@ -603,6 +613,14 @@
       "named_leifeng": 1796000000000,
       "named_xianfeng": 1796200000000,
       "named_zhude": 1797300000000,
+      "named_fenjin": 1797500000000,
+      "tt_bureau_10": 1796700000000,
+      "tt_group_3": 1794100000000,
+      "tt_run_long_30": 1796800000000,
+      "tt_run_short_15": 1795500000000,
+      "tt_km_3000": 1796600000000,
+      "tt_stops_40": 1796900000000,
+      "tt_trainmodels_3": 1795700000000,
       "num_loco_repdigit": 1794400000000,
       "num_train_repdigit": 1795800000000,
       "num_loco_repdigit_3": 1797400000000,
@@ -668,21 +686,26 @@
     return best;
   }
 
-  /* Highest tier achievement whose main metric is [metric] and is reached. */
+  /* Highest tier achievement whose main metric is [metric] and is reached.
+   * Handles >= / > (largest target reached) and <= / < (smallest target met). */
   function achFor(metric, value) {
     var best = null;
     (state.data ? state.data.achievements : []).forEach(function (a) {
       var r = a.rule || {};
       if (r.metric !== metric) return;
-      if (r.op !== ">=" && r.op !== ">") return;
       if ((r.conds || []).length) return;
-      if (value >= r.target && (!best || r.target > best.rule.target)) best = a;
+      if (r.op === ">=" || r.op === ">") {
+        if (value >= r.target && (!best || r.target > best.rule.target)) best = a;
+      } else if (r.op === "<=" || r.op === "<") {
+        if (value <= r.target && (!best || r.target < best.rule.target)) best = a;
+      }
     });
     return best;
   }
 
   function normalizeState(o) {
     var st = {
+      name: o.name || "",
       owner: o.owner || "（未记录用户 ID）",
       counters: o.counters || {},
       unlocks: o.unlocks || {},
@@ -752,8 +775,9 @@
     var st = state.user;
     if (!st) return;
     var demo = state.userIsDemo;
+    var title = st.name && st.name.length ? st.name : (demo ? "示例用户" : "未设置用户名");
     var html = '<div class="avatar">' + (demo ? "🎮" : "🙂") + '</div>' +
-      '<div class="who"><div class="name">' + (demo ? "示例用户" : "我的成就数据") +
+      '<div class="who"><div class="name">' + esc(title) +
       '<span class="tag">' + (demo ? "示例数据，仅供预览" : "已读取导入的成就数据") + '</span></div>' +
       '<div class="uid">用户 ID：' + esc(st.owner || "—") + '</div></div>' +
       '<div class="acts">' +
@@ -831,6 +855,24 @@
     add("🚆", "最多车型", "distinct.models", "种");
     add("🗺️", "最多线路", "distinct.routes", "条");
     add("🔤", "最全车次类型", "distinct.trainTypes", "种");
+    add("🚩", "最多铁路局", "distinct.bureauGroups", "个");
+    add("🚉", "最多局段", "distinct.bureaus", "个");
+    /* Longest / shortest full-run duration from the timetable (minutes). */
+    var runMax = num(st, "time.runMax");
+    cards.push(recCard(
+      "🕙", "最长运行",
+      runMax ? fmtVal(Math.round(runMax / 6) / 10) : "",
+      "小时", runMax ? achFor("time.runMax", runMax) : null, st
+    ));
+    var runMin = num(st, "time.runMin");
+    if (!runMin || runMin >= 1e8) runMin = 0;
+    cards.push(recCard(
+      "🚏", "最短运行",
+      runMin ? fmtVal(runMin) : "",
+      "分钟", runMin ? achFor("time.runMin", runMin) : null, st
+    ));
+    add("🛣️", "全程最远", "time.totalKmMax", "km");
+    add("🚄", "列车车型", "distinct.trainModels", "种");
 
     /* Most-repeated achievement (达成次数). */
     var maxHit = null, maxN = 0;
