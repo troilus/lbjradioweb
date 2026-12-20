@@ -218,7 +218,86 @@
   }
   .sheet .close:hover { background: var(--primary-dark); }
 
+  .profile {
+    background: linear-gradient(135deg, #ffffff, #f2f7fd);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 16px;
+    margin: 18px 0 10px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .avatar {
+    width: 48px; height: 48px; border-radius: 50%;
+    background: linear-gradient(135deg, #1976d2, #42a5f5);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    font-size: 22px; flex: none;
+  }
+  .profile .who { flex: 1; min-width: 180px; }
+  .profile .who .name { font-size: 15px; font-weight: 700; }
+  .profile .who .tag { font-size: 11px; color: var(--muted); margin-left: 6px; font-weight: 400; }
+  .profile .uid {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px; color: var(--primary); word-break: break-all; margin-top: 3px;
+  }
+  .profile .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    border: 1px solid var(--line); background: #fff; border-radius: 9px;
+    padding: 7px 11px; font-size: 12px; cursor: pointer; color: var(--text);
+  }
+  .btn:hover { border-color: #b9cfe8; }
+  .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .btn.primary:hover { background: var(--primary-dark); }
+
+  .records-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    gap: 10px; flex-wrap: wrap; margin: 14px 2px 8px;
+  }
+  .records-head h2 { margin: 0; font-size: 15px; color: var(--primary); }
+  .records-head span { font-size: 11px; color: var(--muted); }
+  .records {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .record {
+    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+    padding: 12px 13px; position: relative; overflow: hidden;
+  }
+  .record::after {
+    content: ""; position: absolute; right: -22px; top: -22px;
+    width: 64px; height: 64px; border-radius: 50%; background: #eef4fb;
+  }
+  .record .r-top {
+    display: flex; align-items: center; gap: 6px; font-size: 12px;
+    color: var(--muted); position: relative; z-index: 1;
+  }
+  .record .r-top .ic { font-size: 16px; }
+  .record .r-val {
+    font-size: 22px; font-weight: 800; color: var(--text);
+    margin-top: 6px; position: relative; z-index: 1;
+  }
+  .record .r-val small { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 3px; }
+  .record .r-sub {
+    font-size: 11px; color: var(--muted); margin-top: 6px;
+    line-height: 1.5; position: relative; z-index: 1;
+  }
+  .record .r-sub b { color: #e65100; font-weight: 700; }
+  .record .r-sub .r-time { color: #2e7d32; }
+  .record.empty .r-val { color: #b0bec5; }
+  .records-empty {
+    grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: 13px;
+    padding: 18px 0; background: var(--card); border: 1px dashed var(--line); border-radius: 14px;
+  }
+
   @media (max-width: 720px) {
+    .records { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .record .r-val { font-size: 19px; }
+    .profile { padding: 12px; }
+    .profile .acts { width: 100%; }
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stats .stat:last-child { grid-column: span 2; }
     header.top .brand { font-size: 20px; }
@@ -245,6 +324,15 @@
 </header>
 
 <main class="wrap">
+  <section class="profile" id="profile"></section>
+
+  <div class="records-head">
+    <h2>🏅 最 · 纪录</h2>
+    <span id="recordsNote">示例数据 · 可导入 App 导出的成就数据查看自己的纪录</span>
+  </div>
+  <section class="records" id="records"></section>
+  <input type="file" id="importFile" accept=".json,.txt,application/json,text/plain" hidden>
+
   <section class="stats" id="stats"></section>
 
   <section class="toolbar">
@@ -453,8 +541,173 @@
     category: "all",
     rarity: "all",
     query: "",
-    preview: false
+    preview: false,
+    user: null,
+    userIsDemo: true
   };
+
+  /* Demo user so the record cards are visible before any real data is
+   * imported.  Timestamps are local-time millisecond values. */
+  function demoDays() {
+    var days = {};
+    var end = Date.UTC(2026, 11, 20, 4, 0, 0);
+    for (var i = 0; i < 46; i++) {
+      if (i === 12 || i === 13) continue; /* gap -> 12-day current streak */
+      var key = new Date(end - i * 86400000).toISOString().slice(0, 10);
+      days[key] = 12 + ((i * 37) % 60);
+    }
+    days["2026-12-20"] = 187;
+    return days;
+  }
+  var DEMO_STATE = {
+    owner: "7f3a9c2e-4b1d-4e8a-9c6f-1a2b3c4d5e6f",
+    counters: {
+      "count.all": 1856, "count.lbj": 1312, "count.tdcs": 544,
+      "lbj.full": 812, "tdcs.full": 402, "lbj.raw": 37,
+      "lbj.maxSpeed": 198, "tdcs.maxSpeed": 250,
+      "tdcs.maxWeight": 18600, "tdcs.maxCars": 108, "tdcs.maxLength": 108.5,
+      "lbj.maxKm": 1523.4, "tdcs.maxKm": 1623.0,
+      "lbj.maxRssi": -48, "tdcs.maxRssi": -46,
+      "lbj.maxHits": 7, "tdcs.maxHits": 23,
+      "time.night": 23, "time.weekend": 312,
+      "geo.latMax": 39.9, "geo.latMin": 30.2, "geo.lonMax": 121.5, "geo.lonMin": 103.8
+    },
+    distinct: {
+      models: 23, routes: 17, trainTypes: 19, namedLocos: 3,
+      lbjModels: 15, lbjRoutes: 17, lbjPrefixes: 9, lbjTrains: 126,
+      tdcsClasses: 8, tdcsLocoTypes: 21, tdcsStations: 34, tdcsSigs: 6, tdcsCrews: 4,
+      allTrains: 214, specialNums: 12, trainRepdigit: 2, locoRepdigit: 3, kmSeq: 1,
+      lbjAddrs: 4, lbjCells: 9
+    },
+    days: demoDays(),
+    hours: 0x3F7DFF, /* 18 of 24 hours covered */
+    unlocks: {
+      "special_first": 1793845200000,
+      "lbj_first": 1793845260000,
+      "tdcs_first": 1793846100000,
+      "lbj_speed_120": 1793920000000,
+      "lbj_speed_160": 1794300000000,
+      "tdcs_speed_200": 1794710000000,
+      "tdcs_speed_250": 1795500000000,
+      "tdcs_weight_10000": 1795020000000,
+      "tdcs_cars_100": 1795110000000,
+      "tdcs_length_100": 1795110000000,
+      "tdcs_km_1000": 1795200000000,
+      "tdcs_rssi_strong": 1794810000000,
+      "lbj_rssi_strong": 1794900000000,
+      "special_maxday_50": 1795300000000,
+      "special_streak_7": 1796100000000,
+      "collect_models_10": 1794600000000,
+      "collect_routes_5": 1794200000000,
+      "type_10": 1795600000000,
+      "named_leifeng": 1796000000000,
+      "named_xianfeng": 1796200000000,
+      "named_zhude": 1797300000000,
+      "num_loco_repdigit": 1794400000000,
+      "num_train_repdigit": 1795800000000,
+      "num_loco_repdigit_3": 1797400000000,
+      "num_km_seq": 1796500000000,
+      "cross_train_1": 1795400000000,
+      "cross_loco_1": 1796300000000,
+      "cross_day_1": 1793900000000,
+      "tdcs_sigs_all": 1797600000000,
+      "special_night_1": 1794000000000
+    },
+    hits: {
+      "lbj_speed_120": 46,
+      "lbj_speed_160": 19,
+      "tdcs_speed_200": 7,
+      "tdcs_cars_50": 12,
+      "lbj_rssi_strong": 83,
+      "num_train_repdigit": 2,
+      "num_loco_repdigit": 3,
+      "special_night_1": 23,
+      "cross_day_1": 31,
+      "lbj_hits_5": 9
+    }
+  };
+
+  function fmtTime(ms) {
+    if (!ms) return "";
+    var d = new Date(ms);
+    function p(n) { return n < 10 ? "0" + n : "" + n; }
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) +
+      " " + p(d.getHours()) + ":" + p(d.getMinutes());
+  }
+
+  /* Mirrors AchievementEngine.metric(): counters + computed time values. */
+  function num(st, name) {
+    if (name.indexOf("distinct.") === 0) {
+      return (st.distinct && st.distinct[name.slice(9)]) || 0;
+    }
+    var c = st.counters || {};
+    if (name === "time.days") return Object.keys(st.days || {}).length;
+    if (name === "time.maxPerDay") {
+      var vals = Object.keys(st.days || {}).map(function (k) { return st.days[k]; });
+      return vals.length ? Math.max.apply(null, vals) : 0;
+    }
+    if (name === "time.streak") return longestStreak(st.days || {});
+    if (name === "time.hoursCovered") {
+      var h = st.hours || 0, n = 0;
+      while (h) { n += h & 1; h >>>= 1; }
+      return n;
+    }
+    var v = c[name];
+    return typeof v === "number" ? v : 0;
+  }
+  function longestStreak(days) {
+    var keys = Object.keys(days).sort();
+    if (!keys.length) return 0;
+    var best = 1, cur = 1;
+    for (var i = 1; i < keys.length; i++) {
+      var a = Date.parse(keys[i - 1] + "T00:00:00Z");
+      var b = Date.parse(keys[i] + "T00:00:00Z");
+      var gap = Math.round((b - a) / 86400000);
+      if (gap === 1) { cur++; if (cur > best) best = cur; } else if (gap > 1) cur = 1;
+    }
+    return best;
+  }
+
+  /* Highest tier achievement whose main metric is [metric] and is reached. */
+  function achFor(metric, value) {
+    var best = null;
+    (state.data ? state.data.achievements : []).forEach(function (a) {
+      var r = a.rule || {};
+      if (r.metric !== metric) return;
+      if (r.op !== ">=" && r.op !== ">") return;
+      if ((r.conds || []).length) return;
+      if (value >= r.target && (!best || r.target > best.rule.target)) best = a;
+    });
+    return best;
+  }
+
+  function normalizeState(o) {
+    var st = {
+      owner: o.owner || "（未记录用户 ID）",
+      counters: o.counters || {},
+      unlocks: o.unlocks || {},
+      hits: o.hits || {},
+      days: o.days || {},
+      hours: o.hours || 0,
+      distinct: {}
+    };
+    if (o.sets) {
+      for (var k in o.sets) {
+        if (Object.prototype.hasOwnProperty.call(o.sets, k) && Array.isArray(o.sets[k])) {
+          st.distinct[k] = o.sets[k].length;
+        }
+      }
+    }
+    if (o.distinct) for (var d in o.distinct) st.distinct[d] = o.distinct[d];
+    return st;
+  }
+
+  function setUser(st, demo) {
+    state.user = st;
+    state.userIsDemo = !!demo;
+    renderProfile();
+    renderRecords();
+  }
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -488,6 +741,119 @@
   function repeatText(rule) {
     if (!rule.repeat) return "";
     return condText(rule.repeat);
+  }
+
+  function fmtVal(v) {
+    if (typeof v !== "number") return String(v);
+    return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  }
+
+  function renderProfile() {
+    var st = state.user;
+    if (!st) return;
+    var demo = state.userIsDemo;
+    var html = '<div class="avatar">' + (demo ? "🎮" : "🙂") + '</div>' +
+      '<div class="who"><div class="name">' + (demo ? "示例用户" : "我的成就数据") +
+      '<span class="tag">' + (demo ? "示例数据，仅供预览" : "已读取导入的成就数据") + '</span></div>' +
+      '<div class="uid">用户 ID：' + esc(st.owner || "—") + '</div></div>' +
+      '<div class="acts">' +
+      '<button class="btn primary" id="btnImport">导入成就数据</button>' +
+      '<button class="btn" id="btnCopyUid">复制用户 ID</button>' +
+      (demo ? '' : '<button class="btn" id="btnDemo">恢复示例用户</button>') +
+      '</div>';
+    $("profile").innerHTML = html;
+    $("btnImport").addEventListener("click", function () { $("importFile").click(); });
+    $("btnCopyUid").addEventListener("click", function () {
+      var uid = st.owner || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(uid).then(function () {
+          $("recordsNote").textContent = "用户 ID 已复制到剪贴板";
+        }, function () {});
+      }
+    });
+    if ($("btnDemo")) {
+      $("btnDemo").addEventListener("click", function () {
+        $("recordsNote").textContent = "示例数据 · 可导入 App 导出的成就数据查看自己的纪录";
+        setUser(DEMO_STATE, true);
+      });
+    }
+  }
+
+  function recCard(icon, label, valueText, unit, def, st) {
+    var sub = "";
+    if (def) {
+      var at = (st.unlocks || {})[def.id];
+      sub = "<b>" + esc(def.name) + "</b>" +
+        (at ? ' <span class="r-time">· ' + fmtTime(at) + " 解锁</span>" : "");
+    }
+    return '<div class="record' + (valueText ? "" : " empty") + '">' +
+      '<div class="r-top"><span class="ic">' + icon + '</span>' + esc(label) + '</div>' +
+      '<div class="r-val">' + (valueText ? esc(valueText) + (unit ? "<small>" + esc(unit) + "</small>" : "") : "—") + '</div>' +
+      (sub ? '<div class="r-sub">' + sub + '</div>' : '') +
+      '</div>';
+  }
+
+  function renderRecords() {
+    if (!state.data || !state.user) return;
+    var st = state.user;
+    var byId = {};
+    state.data.achievements.forEach(function (a) { byId[a.id] = a; });
+    var cards = [];
+
+    /* One metric: value, unit, and the highest-tier achievement reached. */
+    function add(icon, label, metric, unit) {
+      var v = num(st, metric);
+      if (metric === "tdcs.maxRssi" && v <= -200) v = 0;
+      cards.push(recCard(icon, label, v ? fmtVal(v) : "", unit, v ? achFor(metric, v) : null, st));
+    }
+    /* Several metrics: the largest one wins. */
+    function addMax(icon, label, metrics, unit) {
+      var bestMetric = null, bestVal = null;
+      metrics.forEach(function (m) {
+        var v = num(st, m);
+        if (m === "tdcs.maxRssi" && v <= -200) return;
+        if (bestVal === null || v > bestVal) { bestVal = v; bestMetric = m; }
+      });
+      cards.push(recCard(
+        icon, label, bestVal ? fmtVal(bestVal) : "", unit,
+        bestVal ? achFor(bestMetric, bestVal) : null, st
+      ));
+    }
+
+    addMax("🚀", "最快速度", ["lbj.maxSpeed", "tdcs.maxSpeed"], "km/h");
+    add("⚖️", "最大总重", "tdcs.maxWeight", "t");
+    add("🚃", "最长编组", "tdcs.maxCars", "辆");
+    add("📏", "最大计长", "tdcs.maxLength", "");
+    addMax("🛤️", "最远公里标", ["lbj.maxKm", "tdcs.maxKm"], "km");
+    addMax("📶", "最强信号", ["lbj.maxRssi", "tdcs.maxRssi"], "dBm");
+    add("💥", "单日最多", "time.maxPerDay", "条");
+    add("🔥", "最长连击", "time.streak", "天");
+    add("🚆", "最多车型", "distinct.models", "种");
+    add("🗺️", "最多线路", "distinct.routes", "条");
+    add("🔤", "最全车次类型", "distinct.trainTypes", "种");
+
+    /* Most-repeated achievement (达成次数). */
+    var maxHit = null, maxN = 0;
+    for (var id in (st.hits || {})) {
+      var n = st.hits[id];
+      if (n > maxN && byId[id]) { maxN = n; maxHit = byId[id]; }
+    }
+    cards.push(recCard("🎰", "最多达成次数", maxHit ? maxN + " 次" : "", "", maxHit, st));
+
+    /* Latest unlock. */
+    var latest = null, latestAt = 0;
+    for (var uid in (st.unlocks || {})) {
+      var at = st.unlocks[uid];
+      if (at > latestAt && byId[uid]) { latestAt = at; latest = byId[uid]; }
+    }
+    cards.push('<div class="record' + (latest ? "" : " empty") + '">' +
+      '<div class="r-top"><span class="ic">🕒</span>最近解锁</div>' +
+      '<div class="r-val">' + (latest ? esc(latest.name) : "—") + '</div>' +
+      (latest ? '<div class="r-sub"><b>' + esc(latest.icon || "") + " " + esc(latest.desc || "") + '</b>' +
+        (latestAt ? ' <span class="r-time">· ' + fmtTime(latestAt) + " 解锁</span>" : "") + '</div>' : '') +
+      '</div>');
+
+    $("records").innerHTML = cards.join("");
   }
 
   function renderStats() {
@@ -631,9 +997,37 @@
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape") closeModal();
     });
+    $("importFile").addEventListener("change", function (e) {
+      var f = e.target.files && e.target.files[0];
+      if (!f) return;
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var text = String(reader.result || "").trim();
+          if (text.indexOf("LBJK-AC-1:") === 0) {
+            var b64 = text.slice("LBJK-AC-1:".length).replace(/\s+/g, "");
+            var bin = atob(b64);
+            var bytes = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            text = new TextDecoder("utf-8").decode(bytes);
+          }
+          var obj = JSON.parse(text);
+          if (!obj || typeof obj !== "object" || (!obj.unlocks && !obj.counters && !obj.sets)) {
+            throw new Error("不是成就数据（缺少 unlocks / counters / sets）");
+          }
+          $("recordsNote").textContent = "已载入导入数据 · 共解锁 " + Object.keys(obj.unlocks || {}).length + " 项";
+          setUser(normalizeState(obj), false);
+        } catch (err) {
+          $("recordsNote").textContent = "导入失败：" + err.message;
+        }
+      };
+      reader.readAsText(f);
+      e.target.value = "";
+    });
   }
 
   function start() {
+    setUser(DEMO_STATE, true);
     fetch("../archive/achievements.json?t=" + Date.now())
       .then(function (r) {
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -646,6 +1040,7 @@
         renderRarities();
         renderNamed();
         renderGrid();
+        renderRecords();
       })
       .catch(function (err) {
         $("grid").innerHTML = '<p class="empty">成就列表加载失败：' + esc(err.message) + '</p>';
