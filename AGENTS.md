@@ -68,6 +68,7 @@
   1.1.1：按用户要求暂时隐藏挂牌机车（命名机车）成就：`archive/achievements.json` 升
   revision 5（331 项，去掉 `named` 分类、13 项命名机车成就与 `namedLocos` 表；暂存于
   App 仓库 `android/achievements-named-pending.json`），离线 ZIP 同步重打包。
+  1.1.2：网页标签与 App 侧栏/标题统一写作「成就(测试)」。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
