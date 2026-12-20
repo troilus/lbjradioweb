@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LBJ固件伴侣</title>
-<link rel="stylesheet" href="css/app.css?v=17">
+<link rel="stylesheet" href="css/app.css?v=18">
 <meta http-equiv="cache-control" content="no-store">
 </head>
 <body>
@@ -35,6 +35,7 @@
       <button class="tab active" data-tab="lbj">LBJ</button>
       <button class="tab" data-tab="tdcs">TDCS</button>
       <button class="tab" data-tab="raw">原始 / 调试</button>
+      <button class="tab" data-tab="achv">成就</button>
     </div>
     <span id="conn-note" class="note">电脑用 Chrome / Edge（USB 或蓝牙）；手机用 Chrome 点“连接蓝牙”。</span>
     <div class="pos-control">
@@ -103,6 +104,35 @@
         <div id="debug" class="debug-log"></div>
       </div>
     </div>
+  </section>
+
+  <section id="panel-achv" class="panel hidden">
+    <div id="achv-profile" class="achv-profile"></div>
+    <div class="achv-head">
+      <h3>🏅 最 · 纪录</h3>
+      <span id="achv-note" class="achv-note">成就进度只保存在本机浏览器；可导入/导出与手机 App 互通</span>
+    </div>
+    <div id="achv-records" class="achv-records"></div>
+    <div class="achv-toolbar">
+      <div class="achv-actions">
+        <button id="achv-import-btn" class="btn" type="button">导入文件</button>
+        <button id="achv-export-btn" class="btn" type="button">导出 JSON</button>
+        <button id="achv-copy-code" class="btn" type="button">复制分享码</button>
+        <button id="achv-refresh" class="btn" type="button">刷新列表</button>
+        <button id="achv-load-tt" class="btn" type="button" title="加载时刻表数据（约 9.5 MB）以统计局段、运行时长、车站与区间线路">加载时刻表补全</button>
+        <input id="achv-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+      </div>
+      <div class="achv-paste">
+        <input id="achv-paste-input" class="achv-input" type="text"
+               placeholder="粘贴 LBJK-AC-1: 分享码 或 JSON，点「导入文本」">
+        <button id="achv-paste-btn" class="btn" type="button">导入文本</button>
+      </div>
+      <div id="achv-chips" class="achv-chips"></div>
+      <input id="achv-search" class="achv-input" type="search" placeholder="搜索成就名称 / 描述 / 编号…">
+    </div>
+    <div id="achv-grid" class="achv-grid"></div>
+    <div id="achv-empty" class="achv-empty" hidden>没有匹配的成就</div>
+    <div id="achv-detail" class="achv-detail hidden"></div>
   </section>
 
   <section id="detail-panel" class="detail-panel hidden">
@@ -225,6 +255,7 @@
 <script src="js/lbj.js?v=17"></script>
 <script src="js/tdcs.js?v=15"></script>
 <script src="js/rail_log.js?v=15"></script>
-<script src="js/app.js?v=23"></script>
+<script src="js/achievements.js?v=1"></script>
+<script src="js/app.js?v=24"></script>
 </body>
 </html>

@@ -201,6 +201,42 @@
   state.lastNewTdcs = state.tdcsStore.entries.reduce(
     (m, e) => Math.max(m, e.id || 0), 0);
 
+  /* --------------------------- achievements (成就) ------------------------ */
+  /* Engine: js/achievements.js (same data format as the Android app).  State
+   * lives in localStorage under railtnc-achv-v1; the catalog and rail line
+   * table are fetched from ../archive/ (online) or data/*.js (offline ZIP). */
+  const AchvApi = globalThis.RailAchv || null;
+  const ACHV_CAT_KEY = 'railtnc-achv-v1-def';
+  const ACHV_RAIL_KEY = 'railtnc-achv-v1-rail';
+  let achv = null;
+  let achvTimer = null;
+  let achvCategory = 'all';
+  let achvRarity = 'all';
+  let achvQuery = '';
+  let achvTriedTimetable = false;
+  if (AchvApi) {
+    let cachedCat = null;
+    let cachedRail = null;
+    try { cachedCat = JSON.parse(localStorage.getItem(ACHV_CAT_KEY) || 'null'); } catch (e) { /* ignore */ }
+    try { cachedRail = JSON.parse(localStorage.getItem(ACHV_RAIL_KEY) || 'null'); } catch (e) { /* ignore */ }
+    achv = AchvApi.create({
+      storage: (typeof localStorage !== 'undefined') ? localStorage : null,
+      storageKey: 'railtnc-achv-v1',
+      catalog: cachedCat && cachedCat.text ? cachedCat.text : null,
+      railLines: cachedRail && cachedRail.text ? cachedRail.text : null,
+      catalogSource: cachedCat && cachedCat.text ? '缓存' : '',
+      trainInfo: (no) => (globalThis.RailGeo && RailGeo.ready()) ? RailGeo.trainInfo(no) : null,
+      onUnlock: (def) => {
+        achvToast('🏆 解锁成就：' + def.name);
+        if (state.tab === 'achv') scheduleAchvRender();
+      },
+      onChange: () => { if (state.tab === 'achv') scheduleAchvRender(); },
+    });
+    /* Fold the restored cards into the stats once (upgrade from an older
+     * page without achievements); clearing records never clears this. */
+    try { achv.backfill(state.lbjStore.entries, state.tdcsStore.entries); } catch (e) { /* ignore */ }
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -583,6 +619,12 @@
               ? '丢弃（授时页）'
               : '丢弃';
       debugLog.ingest(lbjIngestText(r), verdict);
+      if (ent && achv) {
+        try {
+          achv.onLbj(ent, state.lbjStore.lastPage, ent.id === beforeId,
+            state.lbjStore.lastPageAdded !== false);
+        } catch (e) { /* achievements must never break decoding */ }
+      }
     } else if (r.type === 'tdcs') {
       const m = RailTdcs.parse(r.frame);
       if (!m) {
@@ -601,6 +643,12 @@
           'TDCS ' + tdcsTrain(m) + ' ' + m.speed + 'km/h ' + fmtKm(m),
           (ent.id === beforeId ? '新卡 #' : '并入 #') + ent.id
         );
+        if (ent && achv) {
+          try {
+            achv.onTdcs(ent, m, ent.id === beforeId,
+              state.tdcsStore.lastPageAdded !== false);
+          } catch (e) { /* ignore */ }
+        }
       }
     }
 
@@ -1952,6 +2000,480 @@
       p.classList.toggle('hidden', p.id !== 'panel-' + name);
     }
     if (name === 'raw' && state.detail.open) closeDetail();
+    if (name === 'achv') openAchvTab();
+  }
+
+  /* ---------------------------- achievements UI --------------------------- */
+
+  function achvPad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function achvFmt(ms) {
+    if (!ms) return '--';
+    const d = new Date(ms);
+    return achvPad2(d.getMonth() + 1) + '-' + achvPad2(d.getDate()) + ' ' +
+      achvPad2(d.getHours()) + ':' + achvPad2(d.getMinutes());
+  }
+  function achvDay(ms) {
+    if (!ms) return '--';
+    const d = new Date(ms);
+    return achvPad2(d.getMonth() + 1) + '-' + achvPad2(d.getDate());
+  }
+  function achvRarityLabel(r) {
+    return { rare: '稀有', epic: '史诗', legendary: '传说' }[r] || '普通';
+  }
+  function achvNum(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return String(v);
+    return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
+  }
+  function achvNote(msg) {
+    const el = $('achv-note');
+    if (el) el.textContent = msg;
+  }
+  function achvToast(msg) {
+    try {
+      let el = $('achv-toast');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'achv-toast';
+        el.className = 'achv-toast';
+        document.body.appendChild(el);
+      }
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(achvToast._t);
+      achvToast._t = setTimeout(() => el.classList.remove('show'), 3200);
+    } catch (e) { /* ignore */ }
+  }
+  function copyText(text) {
+    const s = String(text == null ? '' : text);
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(s).catch(() => {});
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = s;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (e) { /* ignore */ }
+    return Promise.resolve();
+  }
+  function scheduleAchvRender() {
+    if (achvTimer) return;
+    achvTimer = setTimeout(() => { achvTimer = null; renderAchv(); }, 200);
+  }
+  function renderAchv() {
+    if (!achv || state.tab !== 'achv') return;
+    renderAchvProfile();
+    renderAchvRecords();
+    renderAchvChips();
+    renderAchvGrid();
+  }
+  function applyCatalogText(text, source) {
+    if (!achv) return false;
+    if (!achv.setCatalog(text)) return false;
+    achv.setCatalogSource(source);
+    achv.reevaluate(false);
+    if (state.tab === 'achv') renderAchv();
+    return true;
+  }
+  function loadAchvCatalog(force) {
+    if (!achv) return Promise.resolve(false);
+    const now = Date.now();
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(ACHV_CAT_KEY) || 'null'); } catch (e) { /* ignore */ }
+    if (!force && cached && cached.text && now - (cached.fetchedAt || 0) < 6 * 3600 * 1000) {
+      return Promise.resolve(true);
+    }
+    const offline = !globalThis.RAILTNC_DATA_BASE;
+    if (offline) {
+      /* Offline ZIP: data/achievements.js sets window.RAIL_ACHIEVEMENTS. */
+      return loadScript('data/achievements.js')
+        .then(() => {
+          if (globalThis.RAIL_ACHIEVEMENTS) {
+            applyCatalogText(JSON.stringify(globalThis.RAIL_ACHIEVEMENTS), '离线');
+            return true;
+          }
+          throw new Error('data/achievements.js 无数据');
+        })
+        .catch((e) => {
+          if (cached && cached.text) { applyCatalogText(cached.text, '缓存'); return true; }
+          achvNote('成就列表加载失败：' + (e && e.message ? e.message : e));
+          return false;
+        });
+    }
+    return fetch('../archive/achievements.json?t=' + now)
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then((text) => {
+        applyCatalogText(text, '网络');
+        try { localStorage.setItem(ACHV_CAT_KEY, JSON.stringify({ fetchedAt: Date.now(), text })); } catch (e) { /* ignore */ }
+        return true;
+      })
+      .catch((e) => {
+        if (cached && cached.text) {
+          applyCatalogText(cached.text, '缓存');
+          achvNote('成就列表获取失败，使用缓存');
+          return true;
+        }
+        achvNote('成就列表加载失败：' + (e && e.message ? e.message : e));
+        return false;
+      });
+  }
+  function loadAchvRail(force) {
+    if (!achv) return Promise.resolve(false);
+    let cached = null;
+    try { cached = JSON.parse(localStorage.getItem(ACHV_RAIL_KEY) || 'null'); } catch (e) { /* ignore */ }
+    if (!force && cached && cached.text) return Promise.resolve(true);
+    const offline = !globalThis.RAILTNC_DATA_BASE;
+    if (offline) {
+      return loadScript('data/rail_lines.js')
+        .then(() => {
+          if (globalThis.RAIL_LINES) { achv.setRailLines(globalThis.RAIL_LINES); return true; }
+          return false;
+        })
+        .catch(() => false);
+    }
+    return fetch('../archive/rail_lines.json?t=' + Date.now())
+      .then((r) => {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.text();
+      })
+      .then((text) => {
+        achv.setRailLines(text);
+        try { localStorage.setItem(ACHV_RAIL_KEY, JSON.stringify({ fetchedAt: Date.now(), text })); } catch (e) { /* ignore */ }
+        return true;
+      })
+      .catch(() => {
+        if (cached && cached.text) { achv.setRailLines(cached.text); return true; }
+        return false;
+      });
+  }
+  function openAchvTab() {
+    if (!achv) return;
+    renderAchv();
+    if (!achv.catalog()) {
+      achvNote('正在加载成就列表…');
+      loadAchvCatalog(false).then(() => { renderAchv(); });
+      loadAchvRail(false).then(() => { if (achv.catalog()) renderAchv(); });
+    }
+    if (globalThis.RailGeo && RailGeo.ready()) {
+      achv.ensureTimetable(state.lbjStore.entries, state.tdcsStore.entries);
+      renderAchv();
+    } else if (!achvTriedTimetable) {
+      achvTriedTimetable = true;
+      loadAchvRail(false).then(() => { if (state.tab === 'achv') renderAchv(); });
+    }
+  }
+  function achvLoadTimetable() {
+    if (!achv) return;
+    achvNote('正在加载时刻表数据（约 9.5 MB），完成后统计局段/运行时长/车站…');
+    ensureMapData().then(() => {
+      achv.ensureTimetable(state.lbjStore.entries, state.tdcsStore.entries);
+      if (state.tab === 'achv') renderAchv();
+      achvNote('时刻表已加载：局段、运行时长、车站与区间线路已计入');
+    }).catch((e) => {
+      achvNote('时刻表加载失败：' + (e && e.message ? e.message : e));
+    });
+  }
+  function renderAchvProfile() {
+    const el = $('achv-profile');
+    if (!el || !achv) return;
+    const p = achv.profile();
+    el.innerHTML =
+      '<div class="achv-avatar">🙂</div>' +
+      '<div class="achv-who">' +
+      '<div class="achv-name">' + (p.name ? esc(p.name) : '未设置用户名') +
+      '<span class="tag">' + esc(achv.catalogSource() || '') + '</span></div>' +
+      '<div class="achv-uid">用户 ID：' + esc(p.owner || '—') + '</div>' +
+      '</div>' +
+      '<div class="acts">' +
+      '<input id="achv-name-input" class="achv-name-input" type="text" maxlength="20" ' +
+      'placeholder="用户名（最多 20 字）" value="' + esc(p.name || '') + '">' +
+      '<button id="achv-name-save" class="btn" type="button">保存用户名</button>' +
+      '<button id="achv-uid-copy" class="btn" type="button">复制 ID</button>' +
+      '<button id="achv-uid-new" class="btn" type="button">生成新 ID</button>' +
+      '</div>';
+    $('achv-name-save').addEventListener('click', () => {
+      achv.setUserName($('achv-name-input').value);
+      achvNote('用户名已保存');
+      renderAchvProfile();
+    });
+    $('achv-uid-copy').addEventListener('click', () => {
+      copyText(p.owner).then(() => achvNote('用户 ID 已复制'));
+    });
+    $('achv-uid-new').addEventListener('click', () => {
+      if (!confirm('生成新的用户 ID（UUID）？本机成就进度、达成次数都会保留，只更换对外展示和导出使用的 ID。')) return;
+      achv.regenerateOwner();
+      renderAchvProfile();
+      achvNote('已生成新的用户 ID');
+    });
+  }
+  function achvAchFor(metricName, value) {
+    const cat = achv.catalog();
+    if (!cat) return null;
+    let best = null;
+    for (const a of cat.achievements) {
+      const r = a.rule;
+      if (r.metric !== metricName || r.conds.length) continue;
+      if (r.op === '>=' || r.op === '>') {
+        if (value >= r.target && (!best || r.target > best.rule.target)) best = a;
+      } else if (r.op === '<=' || r.op === '<') {
+        if (value <= r.target && (!best || r.target < best.rule.target)) best = a;
+      }
+    }
+    return best;
+  }
+  function renderAchvRecords() {
+    const el = $('achv-records');
+    if (!el || !achv) return;
+    if (!achv.catalog()) { el.innerHTML = ''; return; }
+    const st = achv.state();
+    const cards = [];
+    function rec(icon, label, valueText, unit, def) {
+      let sub = '';
+      if (def) {
+        const at = st.unlocks[def.id];
+        sub = '<b>' + esc(def.name) + '</b>' + (at ? ' <span class="r-time">· ' + achvFmt(at) + ' 解锁</span>' : '');
+      }
+      cards.push('<div class="achv-rec' + (valueText ? '' : ' empty') + '">' +
+        '<div class="r-top"><span class="ic">' + icon + '</span>' + esc(label) + '</div>' +
+        '<div class="r-val">' + (valueText ? esc(valueText) + (unit ? '<small>' + esc(unit) + '</small>' : '') : '—') + '</div>' +
+        (sub ? '<div class="r-sub">' + sub + '</div>' : '') + '</div>');
+    }
+    function add(icon, label, metric, unit) {
+      let v = achv.metric(metric);
+      if (metric === 'tdcs.maxRssi' && v <= -200) v = 0;
+      rec(icon, label, v ? achvNum(v) : '', unit, v ? achvAchFor(metric, v) : null);
+    }
+    function addMax(icon, label, metrics, unit) {
+      let bestM = null;
+      let bestV = null;
+      metrics.forEach((m) => {
+        const v = achv.metric(m);
+        if (m === 'tdcs.maxRssi' && v <= -200) return;
+        if (bestV === null || v > bestV) { bestV = v; bestM = m; }
+      });
+      rec(icon, label, bestV ? achvNum(bestV) : '', unit, bestV ? achvAchFor(bestM, bestV) : null);
+    }
+    addMax('🚀', '最快速度', ['lbj.maxSpeed', 'tdcs.maxSpeed'], 'km/h');
+    add('⚖️', '最大总重', 'tdcs.maxWeight', 't');
+    add('🚃', '最长编组', 'tdcs.maxCars', '辆');
+    add('📏', '最大计长', 'tdcs.maxLength', '');
+    addMax('🛤️', '最远公里标', ['lbj.maxKm', 'tdcs.maxKm'], 'km');
+    addMax('📶', '最强信号', ['lbj.maxRssi', 'tdcs.maxRssi'], 'dBm');
+    add('💥', '单日最多', 'time.maxPerDay', '条');
+    add('🔥', '最长连击', 'time.streak', '天');
+    add('🚆', '最多车型', 'distinct.models', '种');
+    add('🗺️', '最多线路', 'distinct.routes', '条');
+    add('🔤', '最全车次类型', 'distinct.trainTypes', '种');
+    add('🚩', '最多铁路局', 'distinct.bureauGroups', '个');
+    add('🚉', '最多局段', 'distinct.bureaus', '个');
+    const runMax = achv.metric('time.runMax');
+    rec('🕙', '最长运行', runMax ? achvNum(Math.round(runMax / 6) / 10) : '', '小时',
+      runMax ? achvAchFor('time.runMax', runMax) : null);
+    let runMin = achv.metric('time.runMin');
+    if (!(runMin > 0) || runMin >= 1e8) runMin = 0;
+    rec('🚏', '最短运行', runMin ? achvNum(runMin) : '', '分钟',
+      runMin ? achvAchFor('time.runMin', runMin) : null);
+    add('🛣️', '全程最远', 'time.totalKmMax', 'km');
+    add('🚄', '列车车型', 'distinct.trainModels', '种');
+    add('🚉', '最多车站', 'distinct.stations', '个');
+    add('🛤️', '图鉴线路', 'distinct.railLines', '条');
+    add('🚩', '线路分组', 'distinct.railGroups', '组');
+    const cat = achv.catalog();
+    const byId = {};
+    cat.achievements.forEach((a) => { byId[a.id] = a; });
+    let maxHit = null;
+    let maxN = 0;
+    Object.keys(st.hits).forEach((id) => {
+      const n = st.hits[id];
+      if (n > maxN && byId[id]) { maxN = n; maxHit = byId[id]; }
+    });
+    rec('🎰', '最多达成次数', maxHit ? maxN + ' 次' : '', '', maxHit);
+    let latest = null;
+    let latestAt = 0;
+    Object.keys(st.unlocks).forEach((id) => {
+      const at = st.unlocks[id];
+      if (at > latestAt && byId[id]) { latestAt = at; latest = byId[id]; }
+    });
+    cards.push('<div class="achv-rec' + (latest ? '' : ' empty') + '">' +
+      '<div class="r-top"><span class="ic">🕒</span>最近解锁</div>' +
+      '<div class="r-val">' + (latest ? esc(latest.name) : '—') + '</div>' +
+      (latest ? '<div class="r-sub"><b>' + esc(latest.icon + ' ' + latest.desc) + '</b>' +
+        (latestAt ? ' <span class="r-time">· ' + achvFmt(latestAt) + ' 解锁</span>' : '') + '</div>' : '') +
+      '</div>');
+    el.innerHTML = cards.join('');
+  }
+  function renderAchvChips() {
+    const el = $('achv-chips');
+    if (!el || !achv) return;
+    const cat = achv.catalog();
+    if (!cat) { el.innerHTML = ''; return; }
+    const st = achv.state();
+    const cats = cat.categories.slice().sort((a, b) => a.order - b.order);
+    const have = {};
+    Object.keys(st.unlocks).forEach((id) => { have[id] = 1; });
+    const unlockedTotal = cat.achievements.filter((a) => have[a.id]).length;
+    let html = '<button class="achv-chip' + (achvCategory === 'all' ? ' active' : '') +
+      '" data-cat="all">全部 ' + unlockedTotal + '/' + cat.achievements.length + '</button>';
+    cats.forEach((c) => {
+      const items = cat.achievements.filter((a) => a.category === c.id);
+      if (!items.length) return;
+      const n = items.filter((a) => have[a.id]).length;
+      html += '<button class="achv-chip' + (achvCategory === c.id ? ' active' : '') +
+        '" data-cat="' + esc(c.id) + '">' + esc(c.name) + ' ' + n + '/' + items.length + '</button>';
+    });
+    ['all', 'common', 'rare', 'epic', 'legendary'].forEach((r) => {
+      html += '<button class="achv-chip ' + r + (achvRarity === r ? ' active' : '') +
+        '" data-rar="' + r + '">' + (r === 'all' ? '全部稀有度' : achvRarityLabel(r)) + '</button>';
+    });
+    el.innerHTML = html;
+    Array.prototype.forEach.call(el.querySelectorAll('[data-cat]'), (b) => {
+      b.addEventListener('click', () => {
+        achvCategory = b.getAttribute('data-cat');
+        renderAchvChips();
+        renderAchvGrid();
+      });
+    });
+    Array.prototype.forEach.call(el.querySelectorAll('[data-rar]'), (b) => {
+      b.addEventListener('click', () => {
+        achvRarity = b.getAttribute('data-rar');
+        renderAchvChips();
+        renderAchvGrid();
+      });
+    });
+  }
+  function renderAchvGrid() {
+    const grid = $('achv-grid');
+    const empty = $('achv-empty');
+    if (!grid || !achv) return;
+    const cat = achv.catalog();
+    if (!cat) {
+      grid.innerHTML = '';
+      empty.hidden = false;
+      empty.textContent = '成就列表未加载（点「刷新列表」重试）';
+      return;
+    }
+    const st = achv.state();
+    const q = achvQuery.trim().toLowerCase();
+    const list = cat.achievements.filter((a) => {
+      if (achvCategory !== 'all' && a.category !== achvCategory) return false;
+      if (achvRarity !== 'all' && a.rarity !== achvRarity) return false;
+      if (!q) return true;
+      return (a.id + ' ' + a.name + ' ' + a.desc + ' ' + a.category + ' ' + a.rarity)
+        .toLowerCase().indexOf(q) >= 0;
+    });
+    empty.hidden = list.length > 0;
+    empty.textContent = '没有匹配的成就';
+    if (!list.length) { grid.innerHTML = ''; return; }
+    grid.innerHTML = list.map((a) => {
+      const unlocked = st.unlocks[a.id] !== undefined;
+      const hide = a.hidden && !unlocked;
+      const hits = achv.hitCount(a.id);
+      const pct = achv.collectionPercent(a);
+      const prog = achv.progress(a);
+      const ptext = achv.progressText(a);
+      const r = a.rarity;
+      let foot;
+      if (unlocked) {
+        foot = '<span class="ok">已解锁</span>' +
+          (hits > 0 ? '<span class="hit">达成 ' + hits + ' 次</span>' : '') +
+          '<span>' + achvFmt(st.unlocks[a.id]) + '</span>';
+      } else {
+        foot = '<span>' + esc(ptext || '未解锁') + '</span>' +
+          (pct != null ? '<span class="pct">' + pct + '%</span>' : '') +
+          '<span class="pts">' + a.points + ' 点</span>';
+      }
+      const barPct = unlocked ? 100 : Math.round(Math.max(0, Math.min(1, prog)) * 100);
+      return '<div class="achv-card ' + r + (unlocked ? ' unlocked' : '') + '" data-id="' + esc(a.id) + '">' +
+        '<div class="head"><span class="icon">' + (hide ? '❓' : esc(a.icon)) + '</span>' +
+        '<span class="name">' + (hide ? '???' : esc(a.name)) + '</span>' +
+        '<span class="rarity ' + r + '">' + (hide ? '隐藏' : achvRarityLabel(r)) + '</span></div>' +
+        '<div class="desc">' + (hide ? '隐藏成就，解锁后揭晓' : esc(a.desc)) + '</div>' +
+        (unlocked ? '' : '<div class="bar"><i style="width:' + barPct + '%"></i></div>') +
+        '<div class="foot">' + foot + '</div></div>';
+    }).join('');
+    Array.prototype.forEach.call(grid.querySelectorAll('.achv-card'), (el) => {
+      el.addEventListener('click', () => openAchvDetail(el.getAttribute('data-id')));
+    });
+  }
+  function closeAchvDetail() {
+    const el = $('achv-detail');
+    if (el) el.classList.add('hidden');
+  }
+  function openAchvDetail(id) {
+    const el = $('achv-detail');
+    if (!el || !achv) return;
+    const cat = achv.catalog();
+    if (!cat) return;
+    const def = cat.achievements.find((a) => a.id === id);
+    if (!def) return;
+    const st = achv.state();
+    const unlocked = st.unlocks[id] !== undefined;
+    const hits = achv.hitCount(id);
+    const col = achv.collectionInfo(def);
+    const wits = achv.witnessesOf(id);
+    const catName = cat.categories.find((c) => c.id === def.category);
+    const hide = def.hidden && !unlocked;
+    let html = '<div class="achv-sheet">' +
+      '<div class="mhead"><span class="micon">' + (hide ? '❓' : esc(def.icon)) + '</span>' +
+      '<div><h3>' + (hide ? '???' : esc(def.name)) + '</h3>' +
+      '<div class="meta">' + esc(catName ? catName.name : def.category) + ' · ' +
+      achvRarityLabel(def.rarity) + ' · ' + def.points + ' 点 · <code>' + esc(def.id) + '</code></div></div></div>' +
+      '<div class="mdesc">' + (hide ? '隐藏成就，解锁后揭晓。' : esc(def.desc)) + '</div>';
+    if (unlocked) {
+      html += '<div class="box"><div><b>解锁时间</b>：' + achvFmt(st.unlocks[id]) + '</div>' +
+        (hits > 0 ? '<div><b>达成次数</b>：已达成 ' + hits + ' 次</div>' : '') + '</div>';
+    } else {
+      const pct = achv.collectionPercent(def);
+      html += '<div class="box"><div><b>进度</b>：' + esc(achv.progressText(def) || '未解锁') +
+        (pct != null ? '（' + pct + '%）' : '') + '</div></div>';
+    }
+    if (col) {
+      const pct = Math.round(col.percent * 100);
+      const total = col.missing.length ? col.collected.length + col.missing.length : 0;
+      html += '<div class="box"><div><b>子进度</b>：已收集 ' + col.collected.length +
+        (total ? ' / ' + total : '') + '（' + pct + '%）</div><div class="chips">' +
+        col.collected.map((it) => '<span class="achv-pill">' + esc(it.name) +
+          (it.count > 1 ? ' ×' + it.count : '') +
+          (it.firstAt > 0 ? ' · ' + achvDay(it.firstAt) : '') + '</span>').join('') +
+        col.missing.map((m) => '<span class="achv-pill miss">' + esc(m) + '</span>').join('') +
+        '</div></div>';
+    }
+    if (wits.length) {
+      html += '<div class="box"><div><b>相关卡片（' + wits.length + '）</b></div>' +
+        wits.slice().reverse().map((w) => '<div class="achv-wit"><span class="t">' +
+          achvFmt(w.t) + '</span><span>' + esc(w.s) + '</span></div>').join('') + '</div>';
+    }
+    html += '<div class="mfoot"><button id="achv-detail-close" class="btn" type="button">关闭</button></div></div>';
+    el.innerHTML = html;
+    el.classList.remove('hidden');
+    $('achv-detail-close').addEventListener('click', closeAchvDetail);
+  }
+  function achvImportText(text) {
+    if (!achv) return;
+    const res = achv.importState(text, true);
+    achvNote(res.message);
+    if (res.ok) renderAchv();
+  }
+  function achvDownload() {
+    if (!achv) return;
+    const blob = new Blob([achv.exportJson(2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    a.href = url;
+    a.download = 'lbj-achievements-' + d.getFullYear() + achvPad2(d.getMonth() + 1) +
+      achvPad2(d.getDate()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+    achvNote('已导出成就 JSON（可导入手机 App 或其它浏览器）');
   }
 
   $('btn-connect').addEventListener('click', connect);
@@ -2077,6 +2599,78 @@
     });
   }
 
+  if (achv) {
+    const impBtn = $('achv-import-btn');
+    if (impBtn) {
+      impBtn.addEventListener('click', () => {
+        const f = $('achv-file');
+        if (f) f.click();
+      });
+    }
+    const fileInput = $('achv-file');
+    if (fileInput) {
+      fileInput.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => { achvImportText(String(reader.result || '')); };
+        reader.onerror = () => achvNote('读取文件失败');
+        reader.readAsText(f);
+        ev.target.value = '';
+      });
+    }
+    const pasteBtn = $('achv-paste-btn');
+    if (pasteBtn) {
+      pasteBtn.addEventListener('click', () => {
+        const inp = $('achv-paste-input');
+        if (inp && inp.value.trim()) {
+          achvImportText(inp.value);
+          inp.value = '';
+        } else {
+          achvNote('先粘贴 LBJK-AC-1: 分享码或 JSON 文本');
+        }
+      });
+    }
+    const exportBtn = $('achv-export-btn');
+    if (exportBtn) exportBtn.addEventListener('click', achvDownload);
+    const copyBtn = $('achv-copy-code');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', () => {
+        copyText(achv.shareCode()).then(() => achvNote('分享码已复制（LBJK-AC-1:…），可粘贴到手机 App 导入'));
+      });
+    }
+    const refreshBtn = $('achv-refresh');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => {
+        achvNote('正在获取最新成就列表…');
+        loadAchvCatalog(true).then((ok) => {
+          loadAchvRail(true).then(() => {
+            if (state.tab === 'achv') renderAchv();
+            achvNote(ok ? '成就列表已更新' : '成就列表获取失败');
+          });
+        });
+      });
+    }
+    const ttBtn = $('achv-load-tt');
+    if (ttBtn) ttBtn.addEventListener('click', achvLoadTimetable);
+    const search = $('achv-search');
+    if (search) {
+      search.addEventListener('input', () => {
+        achvQuery = search.value;
+        renderAchvGrid();
+      });
+    }
+    const detail = $('achv-detail');
+    if (detail) {
+      detail.addEventListener('click', (ev) => {
+        if (ev.target === detail) closeAchvDetail();
+      });
+    }
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') closeAchvDetail();
+    });
+  }
+
   updateControls();
   render();
 
@@ -2135,6 +2729,7 @@
   /* Exposed for the Node UI smoke test and for browser-side debugging. */
   globalThis.RailTncApp = {
     state, onFrame, onVcpMessage, onReport, poll, startPolling, awaitDevInfo,
+    achv, openAchvTab, renderAchv, loadAchvCatalog, loadAchvRail,
     render, renderTables, scheduleTables, connect, connectBle, disconnect,
     sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,

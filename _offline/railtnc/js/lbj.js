@@ -769,19 +769,26 @@
 
       const idx = this.indexOf(e);
       let ent;
+      /* lastPage / lastPageAdded: the parsed page and whether its raw page
+       * was newly added to the card (re-delivered pages are not counted again
+       * by the achievements engine). */
+      this.lastPage = e;
       if (idx < 0) {
         ent = Object.assign({}, e, {
           id: this.nextId++, time: e.time, hits: 1, raw: [e],
         });
         this.entries.push(ent);
         this.lastVerdict = 'new';
+        this.lastPageAdded = true;
       } else {
         ent = this.entries[idx];
         mergeEntry(ent, e);
-        if (!ent.raw.some((p) => p.bcd === e.bcd)) {
+        const added = !ent.raw.some((p) => p.bcd === e.bcd);
+        if (added) {
           ent.raw.unshift(e);
           if (ent.raw.length > 20) ent.raw.length = 20;
         }
+        this.lastPageAdded = added;
         this.lastVerdict = 'merge';
       }
 

@@ -30,8 +30,21 @@ DATA_FILES = {
     # local name -> url
     "routes.js": "https://cr.xanyi.eu.org/routes.js",
     "meta.js": "https://cr.xanyi.eu.org/meta.js",
+    # achievements catalog + OpenRailwayMap line table: plain JSON upstream,
+    # wrapped as `window.RAIL_* = ...` scripts so file:// can load them.
+    "achievements.js": "https://lbj.xanyi.eu.org/archive/achievements.json",
+    "rail_lines.js": "https://lbj.xanyi.eu.org/archive/rail_lines.json",
 }
-MARKERS = {"routes.js": "window.ROUTE_DATA", "meta.js": "window.ROUTE_META"}
+MARKERS = {
+    "routes.js": "window.ROUTE_DATA",
+    "meta.js": "window.ROUTE_META",
+    "achievements.js": "window.RAIL_ACHIEVEMENTS",
+    "rail_lines.js": "window.RAIL_LINES",
+}
+WRAPPED = {
+    "achievements.js": "window.RAIL_ACHIEVEMENTS",
+    "rail_lines.js": "window.RAIL_LINES",
+}
 
 # Every <script src> / <link href> the page needs; tests are excluded.
 TOPDIR = ["index.html"]
@@ -83,6 +96,13 @@ def load_data(data_dir, proxy):
             print(f"  fetching {url}")
             fetch(url, path, proxy)
         text = path.read_text(encoding="utf-8", errors="replace")
+        if name in WRAPPED:
+            import json
+            try:
+                json.loads(text)
+            except ValueError as error:
+                sys.exit(f"{path} is not valid JSON: {error}")
+            text = f"{WRAPPED[name]} = {text.strip()};\n"
         if MARKERS[name] not in text:
             sys.exit(f"{path} does not define {MARKERS[name]}")
         out[name] = text

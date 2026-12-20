@@ -274,6 +274,7 @@
      * own row. */
     upsert(m) {
       const now = m.time;
+      this.lastPageAdded = true;
       if (m.trainNo > 0) {
         const last = this.entries.find((x) => x.trainNo === m.trainNo);
         if (last) {

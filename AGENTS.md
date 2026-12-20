@@ -56,6 +56,15 @@
   1234008 跳过、详情借用只显示 D846*、车号冲突不并、10 分钟借用窗、合并只写
   本页字段、车次去前导零）；K 头 BLE 页面切后台暂停轮询、回前台重新握手；
   顶部显示距最后一条记录。
+  1.1.0：新增「成就」标签（`js/achievements.js`，安卓 `AchievementEngine.kt` 的
+  JS 移植）：同一份 `archive/achievements.json`（344 项）与 `archive/rail_lines.json`
+  （OpenRailwayMap 线路编号 2345 条）；状态/导出 JSON/`LBJK-AC-1:` 分享码与安卓
+  App 互通（localStorage 键 `railtnc-achv-v1`）；成就页顶部显示/复制/生成用户 ID
+  （UUID）、可设用户名，导入（文件/粘贴分享码）、导出 JSON、复制分享码、刷新列表；
+  局段/运行时长/车站（线路+公里标前后各 1 站）/区间线路在时刻表加载后补全（按钮
+  「加载时刻表补全」）；旧记录首次回填一次；清空解码记录不影响成就。离线 ZIP 的
+  `data/` 多了 `achievements.js` / `rail_lines.js`（`window.RAIL_ACHIEVEMENTS` /
+  `window.RAIL_LINES`）。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
