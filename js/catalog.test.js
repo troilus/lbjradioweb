@@ -67,6 +67,18 @@ test('categorizeFirmware groups by edition, newest first', () => {
   assert.equal(lbj.entries[0].url, 'https://lbj.xanyi.eu.org/archive/LBJRADIO.v5.10.0.bin');
 });
 
+test('categorizeFirmware lists -font before -cn for the same edition', () => {
+  const groups = catalog.categorizeFirmware([
+    { name: 'LBJRADIO-cn.v5.6.21.bin', size: 115840 },
+    { name: 'LBJRADIO-font.v5.6.21.bin', size: 111056 },
+    { name: 'LBJRADIO-cn.v5.6.20.bin', size: 115000 },
+    { name: 'LBJRADIO-font.v5.6.20.bin', size: 110000 }
+  ]);
+  assert.deepEqual(groups.map(group => group.label), ['LBJRADIO-font', 'LBJRADIO-cn']);
+  assert.deepEqual(groups[0].entries.map(entry => entry.version), ['5.6.21', '5.6.20']);
+  assert.deepEqual(groups[1].entries.map(entry => entry.version), ['5.6.21', '5.6.20']);
+});
+
 test('parseFirmwareName still parses K5 TDCS but the V3 list hides it', () => {
   const parsed = catalog.parseFirmwareName('k5tdcs-v1.0.1.bin');
   assert.equal(parsed.base, 'k5tdcs');

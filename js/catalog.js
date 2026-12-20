@@ -175,6 +175,24 @@
     return list;
   }
 
+  // Firmware variants of one edition should list -font (external font) ahead
+  // of -cn (embedded font) instead of plain alphabetical order (-cn < -font).
+  function firmwareGroupInfo(label) {
+    const text = String(label || '');
+    const stem = text.replace(/-(?:font|cn)$/i, '');
+    const rank = /-font$/i.test(text) ? 1 : (/-cn$/i.test(text) ? 2 : 0);
+    return { stem, rank };
+  }
+
+  function compareFirmwareGroups(a, b) {
+    const left = firmwareGroupInfo(a.label);
+    const right = firmwareGroupInfo(b.label);
+    const stemOrder = left.stem.localeCompare(right.stem, undefined, { numeric: true });
+    if (stemOrder !== 0) return stemOrder;
+    if (left.rank !== right.rank) return left.rank - right.rank;
+    return String(a.label).localeCompare(String(b.label), undefined, { numeric: true });
+  }
+
   function categorizeFirmware(files) {
     return groupEntries((Array.isArray(files) ? files : [])
       .filter(file => !isK5TdcsFile(file && file.name) && !isK5LbjFile(file && file.name))
@@ -187,7 +205,7 @@
           url: downloadUrl(parsed.name)
         });
       })
-      .filter(Boolean));
+      .filter(Boolean)).sort(compareFirmwareGroups);
   }
 
   // V1-only TDCS images share the archive root but must never show up in the
