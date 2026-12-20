@@ -1,0 +1,658 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成就图鉴 · LBJ固件伴侣</title>
+<style>
+  :root {
+    --primary: #1565c0;
+    --primary-dark: #0d47a1;
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --line: #e3eaf3;
+    --text: #1a2733;
+    --muted: #6b7c8f;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px; }
+  header.top {
+    background: linear-gradient(135deg, #0d47a1, #1976d2 55%, #42a5f5);
+    color: #fff;
+    padding: 26px 0 22px;
+    box-shadow: 0 2px 12px rgba(13, 71, 161, .25);
+  }
+  header.top .brand { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+  header.top .brand span { font-size: 14px; font-weight: 500; opacity: .85; margin-left: 8px; }
+  header.top .sub { margin-top: 8px; font-size: 13px; opacity: .9; }
+  header.top .sub b { font-weight: 700; }
+  .back { display: inline-block; margin-top: 12px; color: #fff; opacity: .9; font-size: 13px; text-decoration: none; }
+  .back:hover { text-decoration: underline; }
+
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 10px;
+    margin: 18px 0 12px;
+  }
+  .stat {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+  }
+  .stat .num { font-size: 22px; font-weight: 800; color: var(--primary); }
+  .stat .lbl { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .stat.common .num { color: #607d8b; }
+  .stat.rare .num { color: #1565c0; }
+  .stat.epic .num { color: #7b1fa2; }
+  .stat.legendary .num { color: #e65100; }
+
+  .toolbar {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .toolbar input[type="search"] {
+    width: 100%;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 14px;
+    outline: none;
+    background: #f8fafd;
+  }
+  .toolbar input[type="search"]:focus { border-color: var(--primary); background: #fff; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 1px solid var(--line);
+    background: #f8fafd;
+    color: var(--text);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all .15s;
+    user-select: none;
+  }
+  .chip:hover { border-color: #b9cfe8; }
+  .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .chip.rare.active { background: #1565c0; }
+  .chip.epic.active { background: #7b1fa2; border-color: #7b1fa2; }
+  .chip.legendary.active { background: #e65100; border-color: #e65100; }
+  .chip.common.active { background: #607d8b; border-color: #607d8b; }
+  .toggle { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .toggle input { accent-color: var(--primary); }
+
+  .named {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+  }
+  .named h2 { margin: 0 0 8px; font-size: 14px; color: var(--primary); }
+  .named .list { display: flex; flex-wrap: wrap; gap: 6px; }
+  .named .pill {
+    background: #fff7e6;
+    border: 1px solid #ffe0b2;
+    color: #8a4b00;
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .named .pill b { color: #bf360c; }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 12px;
+    padding-bottom: 40px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+    transition: transform .12s, box-shadow .12s, border-color .12s;
+    position: relative;
+    overflow: hidden;
+  }
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 4px;
+    background: #cfd8dc;
+  }
+  .card.common::before { background: #78909c; }
+  .card.rare::before { background: #1e88e5; }
+  .card.epic::before { background: #8e24aa; }
+  .card.legendary::before { background: #ef6c00; }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(21, 101, 192, .12); border-color: #b9cfe8; }
+  .card .head { display: flex; align-items: center; gap: 8px; }
+  .card .icon { font-size: 28px; line-height: 1; }
+  .card .name { font-size: 15px; font-weight: 700; flex: 1; }
+  .card .rarity {
+    font-size: 10px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 2px 8px;
+    white-space: nowrap;
+  }
+  .rarity.common { background: #eceff1; color: #546e7a; }
+  .rarity.rare { background: #e3f2fd; color: #1565c0; }
+  .rarity.epic { background: #f3e5f5; color: #7b1fa2; }
+  .rarity.legendary { background: #fff3e0; color: #e65100; }
+  .card .desc { font-size: 12px; color: var(--muted); line-height: 1.55; flex: 1; }
+  .card .foot { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .card .cat { background: #eef4fb; color: #1565c0; border-radius: 6px; padding: 2px 6px; }
+  .card .pts { font-weight: 700; color: #e65100; }
+  .card .rep { color: #00897b; }
+  .card .unlocked { display: none; color: #2e7d32; font-weight: 700; }
+  body.preview .card .unlocked { display: inline; }
+  body.preview .card { background: #fbfefb; border-color: #b9e4c4; }
+
+  .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+
+  .modal {
+    position: fixed; inset: 0;
+    background: rgba(10, 25, 45, .55);
+    display: flex; align-items: center; justify-content: center;
+    padding: 16px;
+    z-index: 50;
+  }
+  .modal[hidden] { display: none; }
+  .sheet {
+    background: #fff;
+    border-radius: 18px;
+    max-width: 520px;
+    width: 100%;
+    max-height: 88vh;
+    overflow-y: auto;
+    padding: 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, .3);
+  }
+  .sheet .mhead { display: flex; align-items: center; gap: 12px; }
+  .sheet .micon { font-size: 44px; line-height: 1; }
+  .sheet h3 { margin: 0; font-size: 20px; }
+  .sheet .meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .sheet .mdesc { font-size: 14px; line-height: 1.65; margin: 14px 0; }
+  .sheet .box {
+    background: #f6f9fd;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 12px;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #33475b;
+  }
+  .sheet .box b { color: var(--primary); }
+  .sheet .close {
+    margin-top: 16px;
+    width: 100%;
+    border: 0;
+    background: var(--primary);
+    color: #fff;
+    border-radius: 10px;
+    padding: 10px;
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .sheet .close:hover { background: var(--primary-dark); }
+
+  @media (max-width: 720px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stats .stat:last-child { grid-column: span 2; }
+    header.top .brand { font-size: 20px; }
+    .grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+    .card { padding: 11px; }
+    .card .name { font-size: 13px; }
+    .card .desc { font-size: 11px; }
+  }
+  @media (max-width: 420px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="brand">🏆 成就图鉴<span>LBJ固件伴侣</span></div>
+    <div class="sub">
+      共 <b id="total">–</b> 项成就 · 合计 <b id="points">–</b> 点 ·
+      列表 r<span id="rev">–</span> <span id="updated"></span>
+    </div>
+    <a class="back" href="../">← 返回 lbj.xanyi.eu.org</a>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stats" id="stats"></section>
+
+  <section class="toolbar">
+    <input type="search" id="q" placeholder="搜索成就名称 / 描述 / 编号…">
+    <div class="chips" id="cats"></div>
+    <div class="chips" id="rarities"></div>
+    <label class="toggle"><input type="checkbox" id="preview"> 预览已解锁样式（带达成次数示例）</label>
+  </section>
+
+  <section class="named" id="named" hidden>
+    <h2>命名机车（10 台）</h2>
+    <div class="list" id="namedList"></div>
+  </section>
+
+  <section class="grid" id="grid"></section>
+  <p class="empty" id="empty" hidden>没有匹配的成就</p>
+</main>
+
+<div class="modal" id="modal" hidden>
+  <div class="sheet" id="sheet" role="dialog" aria-modal="true"></div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var RARITY = {
+    common: { label: "普通", order: 0 },
+    rare: { label: "稀有", order: 1 },
+    epic: { label: "史诗", order: 2 },
+    legendary: { label: "传说", order: 3 }
+  };
+
+  /* Human-readable names for the engine's metrics (kept in sync with
+   * AchievementEngine.kt). */
+  var METRIC = {
+    "count.all": "累计记录数",
+    "count.lbj": "列车接近预警条数",
+    "count.tdcs": "车次号校核条数",
+    "lbj.short": "短半段页数",
+    "lbj.detail": "详情半段页数",
+    "lbj.merged": "65 字符合并页数",
+    "lbj.full": "完整解码的接近预警卡片数",
+    "lbj.raw": "仅原始码 LBJ 页数",
+    "lbj.lowq": "低质量 LBJ 页数",
+    "lbj.borrowed": "借用会话车次的详情页数",
+    "lbj.unknownAddr": "报告地址之外的 LBJ 页数",
+    "lbj.cleanMerged": "无 '?' 的合并页数",
+    "lbj.up": "上行接近预警条数",
+    "lbj.down": "下行接近预警条数",
+    "lbj.zeroSpeed": "速度为 0 的接近预警条数",
+    "lbj.maxSpeed": "接近预警最高速度 (km/h)",
+    "lbj.maxKm": "接近预警最远公里标 (km)",
+    "lbj.maxRssi": "接近预警最强 RSSI",
+    "lbj.minRssi": "接近预警最弱 RSSI",
+    "lbj.maxHits": "单卡最多合并页数",
+    "lbj.maxPages": "单卡保留原始页数",
+    "lbj.weakSignal": "弱信号合格页数",
+    "tdcs.frames": "TDCS 帧数",
+    "tdcs.total": "车次号校核卡片数",
+    "tdcs.full": "完整解码的 TDCS 帧数",
+    "tdcs.test": "测试帧数",
+    "tdcs.up": "上行校核条数",
+    "tdcs.down": "下行校核条数",
+    "tdcs.zeroSpeed": "速度为 0 的校核条数",
+    "tdcs.maxSpeed": "校核最高速度 (km/h)",
+    "tdcs.maxWeight": "校核最大总重 (t)",
+    "tdcs.maxCars": "校核最大辆数",
+    "tdcs.maxLength": "校核最大计长",
+    "tdcs.maxKm": "校核最远公里标 (km)",
+    "tdcs.maxRssi": "TDCS 最强 RSSI",
+    "tdcs.minRssi": "TDCS 最弱 RSSI",
+    "tdcs.maxHits": "同一车次最多校核次数",
+    "tdcs.kmNeg": "负公里标帧数",
+    "tdcs.kmUp": "里程递增帧数",
+    "tdcs.kmDown": "里程递减帧数",
+    "time.night": "深夜 (0–5 点) 记录数",
+    "time.dawn": "清晨 (5–7 点) 记录数",
+    "time.dusk": "黄昏 (18–20 点) 记录数",
+    "time.weekend": "周末记录数",
+    "time.days": "有记录的天数",
+    "time.streak": "最长连续天数",
+    "time.hoursCovered": "覆盖的小时段数",
+    "time.maxPerDay": "单日最多记录数",
+    "time.bothKindsDays": "同日收到两种信息的天数",
+    "time.lbjBothDirDays": "同日上下行接近预警天数",
+    "time.tdcsBothDirDays": "同日上下行校核天数",
+    "time.crossTrains": "双证齐全的车次数",
+    "geo.latMax": "最北纬度",
+    "geo.latMin": "最南纬度",
+    "geo.lonMax": "最东经度",
+    "geo.lonMin": "最西经度",
+    "geo.latSpan": "纬度跨度",
+    "distinct.lbjModels": "LBJ 机车型号种类",
+    "distinct.lbjRoutes": "LBJ 线路名条数",
+    "distinct.lbjPrefixes": "LBJ 车次前缀种类",
+    "distinct.lbjRegs": "LBJ 8 位车号个数",
+    "distinct.lbjTrains": "LBJ 车次个数",
+    "distinct.lbjAddrs": "报告地址个数",
+    "distinct.lbjCells": "定位经纬网格数",
+    "distinct.lbjSeriesSS": "SS 系列车型数",
+    "distinct.lbjSeriesDF": "DF 系列车型数",
+    "distinct.lbjSeriesHX": "HX 系列车型数",
+    "distinct.lbjSeriesFX": "FX/CR/CJ 系列车型数",
+    "distinct.tdcsClasses": "TDCS 车次类别字母数",
+    "distinct.tdcsLocoTypes": "TDCS 机车型号数",
+    "distinct.tdcsLocoNos": "TDCS 机车号个数",
+    "distinct.tdcsStations": "TDCS 车站代码数",
+    "distinct.tdcsSections": "TDCS 区间代码数",
+    "distinct.tdcsRoutes": "TDCS 交路代码数",
+    "distinct.tdcsDrivers": "TDCS 司机号个数",
+    "distinct.tdcsSigs": "TDCS 信号种类数",
+    "distinct.tdcsSigTypes": "TDCS 信号类型数",
+    "distinct.tdcsCrews": "TDCS 乘务类型数",
+    "distinct.allTrains": "不同车次总数",
+    "distinct.models": "机车型号总数（LBJ+TDCS）",
+    "distinct.routes": "线路名总数",
+    "distinct.trainTypes": "车次类型总数",
+    "distinct.trainTypesB": "B 字头班列类型数",
+    "distinct.trainTypesFreight": "货运/班列类型数",
+    "distinct.trainTypesPassenger": "旅客列车类型数",
+    "distinct.trainTypesSpecial": "特殊任务类型数",
+    "distinct.namedLocos": "命名机车收集数",
+    "distinct.trainRepdigit": "豹子车次号个数",
+    "distinct.trainSeq": "顺子车次号个数",
+    "distinct.trainPalindrome": "回文车次号个数",
+    "distinct.trainRound": "整百车次号个数",
+    "distinct.trainRound1000": "整千车次号个数",
+    "distinct.locoRepdigit": "豹子车号个数",
+    "distinct.locoSeq": "顺子车号个数",
+    "distinct.locoPalindrome": "回文车号个数",
+    "distinct.locoAbab": "ABAB 车号个数",
+    "distinct.locoAabb": "AABB 车号个数",
+    "distinct.locoRound": "整百车号个数",
+    "distinct.locoRound1000": "整千车号个数",
+    "distinct.kmRepdigit": "豹子公里标个数",
+    "distinct.kmSeq": "顺子公里标个数",
+    "distinct.kmPalindrome": "回文公里标个数",
+    "distinct.kmWhole": "整公里标个数",
+    "distinct.kmRound100": "整百公里标个数",
+    "distinct.kmRound1000": "整千公里标个数",
+    "distinct.specialNums": "特殊数字总数",
+    /* per-page facts used by repeatable achievements */
+    "page.lbj.speed": "本页接近预警速度",
+    "page.lbj.km": "本页接近预警公里标",
+    "page.lbj.rssi": "本页接近预警 RSSI",
+    "page.lbj.short": "本页含短半段",
+    "page.lbj.detail": "本页含详情半段",
+    "page.lbj.merged": "本页为 65 字符合并页",
+    "page.lbj.cleanMerged": "本页为无 '?' 合并页",
+    "page.lbj.lowq": "本页为低质量页",
+    "page.lbj.raw": "本页仅原始码",
+    "page.lbj.borrowed": "本页借用会话车次",
+    "page.lbj.unknownAddr": "本页为未知地址",
+    "page.lbj.weakSignal": "本页为弱信号合格页",
+    "page.lbj.zeroSpeed": "本页速度为 0",
+    "page.lbj.up": "本页上行",
+    "page.lbj.down": "本页下行",
+    "page.tdcs.full": "本页为完整校核帧",
+    "page.tdcs.test": "本页为测试帧",
+    "page.tdcs.speed": "本页校核速度",
+    "page.tdcs.zeroSpeed": "本页速度为 0",
+    "page.tdcs.weight": "本页校核总重",
+    "page.tdcs.cars": "本页校核辆数",
+    "page.tdcs.length": "本页校核计长",
+    "page.tdcs.km": "本页校核公里标",
+    "page.tdcs.kmNeg": "本页负公里标",
+    "page.tdcs.kmUp": "本页里程递增",
+    "page.tdcs.kmDown": "本页里程递减",
+    "page.tdcs.rssi": "本页 TDCS RSSI",
+    "page.tdcs.up": "本页上行校核",
+    "page.tdcs.down": "本页下行校核",
+    "page.trainRepdigit": "本页车次为豹子号",
+    "page.trainSeq": "本页车次为顺子号",
+    "page.trainPalindrome": "本页车次为回文号",
+    "page.trainRound": "本页车次为整百",
+    "page.trainRound1000": "本页车次为整千",
+    "page.locoRepdigit": "本页车号为豹子号",
+    "page.locoSeq": "本页车号为顺子号",
+    "page.locoPalindrome": "本页车号为回文号",
+    "page.locoAbab": "本页车号为 ABAB",
+    "page.locoAabb": "本页车号为 AABB",
+    "page.locoRound": "本页车号为整百",
+    "page.locoRound1000": "本页车号为整千",
+    "page.kmRepdigit": "本页公里标为豹子号",
+    "page.kmSeq": "本页公里标为顺子号",
+    "page.kmPalindrome": "本页公里标为回文号",
+    "page.kmWhole": "本页公里标为整公里",
+    "page.kmRound100": "本页公里标为整百公里",
+    "page.kmRound1000": "本页公里标为整千公里",
+    "page.night": "本页在深夜 (0–5 点)",
+    "page.dawn": "本页在清晨 (5–7 点)",
+    "page.dusk": "本页在黄昏 (18–20 点)",
+    "page.weekend": "本页在周末"
+  };
+
+  var SET_LABEL = {
+    namedLocos: "命名机车",
+    pageNamed: "本页命中的命名机车",
+    trainTypes: "车次类型"
+  };
+
+  var state = {
+    data: null,
+    category: "all",
+    rarity: "all",
+    query: "",
+    preview: false
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  function fmtNum(v) {
+    if (typeof v !== "number") return String(v);
+    return Math.abs(v - Math.round(v)) < 1e-9 ? String(Math.round(v)) : String(v);
+  }
+  function opText(op) {
+    return { ">=": "≥", "<=": "≤", ">": ">", "<": "<", "==": "=", "!=": "≠" }[op] || op || "≥";
+  }
+  function metricLabel(m) { return METRIC[m] || m; }
+  function condText(c) {
+    if (c.set) {
+      var sname = SET_LABEL[c.set] || c.set;
+      if (c.all && c.all.length) return "集齐" + sname + "：" + c.all.map(function (x) { return "「" + x + "」"; }).join("、");
+      if (c.any && c.any.length) return sname + "命中 " + c.any.map(function (x) { return "「" + x + "」"; }).join(" 或 ");
+      return "拥有 " + sname;
+    }
+    return metricLabel(c.metric) + " " + opText(c.op) + " " + fmtNum(c.target);
+  }
+  function ruleText(rule) {
+    var parts = [];
+    if (rule.metric) parts.push(metricLabel(rule.metric) + " " + opText(rule.op) + " " + fmtNum(rule.target));
+    (rule.conds || []).forEach(function (c) { parts.push(condText(c)); });
+    return parts.join(" 且 ") || "—";
+  }
+  function repeatText(rule) {
+    if (!rule.repeat) return "";
+    return condText(rule.repeat);
+  }
+
+  function renderStats() {
+    var list = state.data.achievements;
+    var totalPts = list.reduce(function (a, x) { return a + (x.points || 0); }, 0);
+    var by = { common: 0, rare: 0, epic: 0, legendary: 0 };
+    list.forEach(function (a) { by[a.rarity || "common"] = (by[a.rarity || "common"] || 0) + 1; });
+    var html = "";
+    html += '<div class="stat"><div class="num">' + list.length + '</div><div class="lbl">成就总数</div></div>';
+    html += '<div class="stat"><div class="num">' + totalPts + '</div><div class="lbl">合计点数</div></div>';
+    ["common", "rare", "epic", "legendary"].forEach(function (r) {
+      html += '<div class="stat ' + r + '"><div class="num">' + by[r] + '</div><div class="lbl">' + RARITY[r].label + '成就</div></div>';
+    });
+    $("stats").innerHTML = html;
+    $("total").textContent = list.length;
+    $("points").textContent = totalPts;
+    $("rev").textContent = state.data.revision;
+    $("updated").textContent = state.data.updated ? "· 更新于 " + state.data.updated : "";
+  }
+
+  function renderCats() {
+    var cats = (state.data.categories || []).slice().sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+    var list = state.data.achievements;
+    var html = '<button class="chip' + (state.category === "all" ? " active" : "") + '" data-cat="all">全部 ' + list.length + '</button>';
+    cats.forEach(function (c) {
+      var n = list.filter(function (a) { return a.category === c.id; }).length;
+      if (!n) return;
+      html += '<button class="chip' + (state.category === c.id ? " active" : "") + '" data-cat="' + esc(c.id) + '">' + esc(c.name) + ' ' + n + '</button>';
+    });
+    $("cats").innerHTML = html;
+    Array.prototype.forEach.call($("cats").querySelectorAll(".chip"), function (el) {
+      el.addEventListener("click", function () {
+        state.category = el.getAttribute("data-cat");
+        renderCats();
+        renderGrid();
+      });
+    });
+  }
+
+  function renderRarities() {
+    var all = ["all", "common", "rare", "epic", "legendary"];
+    var html = "";
+    all.forEach(function (r) {
+      var label = r === "all" ? "全部稀有度" : RARITY[r].label;
+      html += '<button class="chip ' + (r === "all" ? "" : r) + (state.rarity === r ? " active" : "") + '" data-rarity="' + r + '">' + label + '</button>';
+    });
+    $("rarities").innerHTML = html;
+    Array.prototype.forEach.call($("rarities").querySelectorAll(".chip"), function (el) {
+      el.addEventListener("click", function () {
+        state.rarity = el.getAttribute("data-rarity");
+        renderRarities();
+        renderGrid();
+      });
+    });
+  }
+
+  function renderNamed() {
+    var named = state.data.namedLocos || [];
+    if (!named.length) { $("named").hidden = true; return; }
+    $("named").hidden = false;
+    $("namedList").innerHTML = named.map(function (n) {
+      return '<span class="pill">' + esc(n.name) + ' <b>' + esc(n.key) + '</b></span>';
+    }).join("");
+  }
+
+  function filtered() {
+    var q = state.query.trim().toLowerCase();
+    return state.data.achievements.filter(function (a) {
+      if (state.category !== "all" && a.category !== state.category) return false;
+      if (state.rarity !== "all" && (a.rarity || "common") !== state.rarity) return false;
+      if (!q) return true;
+      var hay = [a.id, a.name, a.desc, a.category, a.rarity].join(" ").toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+  }
+
+  function renderGrid() {
+    var cats = {};
+    (state.data.categories || []).forEach(function (c) { cats[c.id] = c.name; });
+    var list = filtered();
+    $("empty").hidden = list.length > 0;
+    $("grid").innerHTML = list.map(function (a) {
+      var r = a.rarity || "common";
+      var hidden = a.hidden && !state.preview;
+      var cat = cats[a.category] || a.category || "";
+      return '<article class="card ' + r + '" data-id="' + esc(a.id) + '">' +
+        '<div class="head"><span class="icon">' + (hidden ? "❓" : esc(a.icon || "🏆")) + '</span>' +
+        '<span class="name">' + (hidden ? "???" : esc(a.name)) + '</span>' +
+        '<span class="rarity ' + r + '">' + (hidden ? "隐藏" : RARITY[r].label) + '</span></div>' +
+        '<div class="desc">' + (hidden ? "隐藏成就，解锁后揭晓" : esc(a.desc)) + '</div>' +
+        '<div class="foot"><span class="cat">' + esc(cat) + '</span>' +
+        '<span class="pts">' + (a.points || 0) + ' 点</span>' +
+        (a.rule && a.rule.repeat ? '<span class="rep">可累计达成次数</span>' : '') +
+        '<span class="unlocked">' + (a.rule && a.rule.repeat ? "已达成 3 次" : "已解锁") + '</span>' +
+        '</div></article>';
+    }).join("");
+    Array.prototype.forEach.call($("grid").querySelectorAll(".card"), function (el) {
+      el.addEventListener("click", function () { openModal(el.getAttribute("data-id")); });
+    });
+  }
+
+  function openModal(id) {
+    var a = state.data.achievements.filter(function (x) { return x.id === id; })[0];
+    if (!a) return;
+    var cats = {};
+    (state.data.categories || []).forEach(function (c) { cats[c.id] = c.name; });
+    var r = a.rarity || "common";
+    var hidden = a.hidden && !state.preview;
+    var rule = a.rule || {};
+    var html = '<div class="mhead"><span class="micon">' + (hidden ? "❓" : esc(a.icon || "🏆")) + '</span>' +
+      '<div><h3>' + (hidden ? "???" : esc(a.name)) + '</h3>' +
+      '<div class="meta">' + esc(cats[a.category] || a.category || "") + ' · ' + RARITY[r].label + ' · ' + (a.points || 0) + ' 点 · <code>' + esc(a.id) + '</code></div></div></div>' +
+      '<div class="mdesc">' + (hidden ? "隐藏成就，解锁后揭晓。" : esc(a.desc)) + '</div>' +
+      '<div class="box">' +
+      '<div><b>达成条件</b>：' + esc(ruleText(rule)) + '</div>' +
+      (rule.repeat ? '<div><b>可累计达成次数</b>：每收到一页满足「' + esc(repeatText(rule)) + '」的报文，达成次数 +1</div>' : '') +
+      (a.hidden ? '<div><b>隐藏成就</b>：解锁前列表显示为 ???</div>' : '') +
+      '<div><b>解锁记录</b>：只记录首次解锁时间' + (rule.repeat ? '，之后继续累计达成次数' : '') + '</div>' +
+      '</div>' +
+      '<button class="close" id="mclose">关闭</button>';
+    $("sheet").innerHTML = html;
+    $("modal").hidden = false;
+    $("mclose").addEventListener("click", closeModal);
+  }
+  function closeModal() { $("modal").hidden = true; }
+
+  function bind() {
+    $("q").addEventListener("input", function () {
+      state.query = $("q").value;
+      renderGrid();
+    });
+    $("preview").addEventListener("change", function () {
+      state.preview = $("preview").checked;
+      document.body.classList.toggle("preview", state.preview);
+      renderGrid();
+    });
+    $("modal").addEventListener("click", function (e) {
+      if (e.target === $("modal")) closeModal();
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape") closeModal();
+    });
+  }
+
+  function start() {
+    fetch("../archive/achievements.json?t=" + Date.now())
+      .then(function (r) {
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return r.json();
+      })
+      .then(function (data) {
+        state.data = data;
+        renderStats();
+        renderCats();
+        renderRarities();
+        renderNamed();
+        renderGrid();
+      })
+      .catch(function (err) {
+        $("grid").innerHTML = '<p class="empty">成就列表加载失败：' + esc(err.message) + '</p>';
+      });
+  }
+
+  bind();
+  start();
+})();
+</script>
+</body>
+</html>
