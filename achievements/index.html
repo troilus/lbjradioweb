@@ -255,7 +255,7 @@
   </section>
 
   <section class="named" id="named" hidden>
-    <h2>命名机车（10 台）</h2>
+    <h2 id="namedTitle">命名机车</h2>
     <div class="list" id="namedList"></div>
   </section>
 
@@ -333,6 +333,7 @@
     "time.lbjBothDirDays": "同日上下行接近预警天数",
     "time.tdcsBothDirDays": "同日上下行校核天数",
     "time.crossTrains": "双证齐全的车次数",
+    "time.crossLocos": "双证齐全的车号数",
     "geo.latMax": "最北纬度",
     "geo.latMin": "最南纬度",
     "geo.lonMax": "最东经度",
@@ -547,6 +548,7 @@
     var named = state.data.namedLocos || [];
     if (!named.length) { $("named").hidden = true; return; }
     $("named").hidden = false;
+    $("namedTitle").textContent = "命名机车（" + named.length + " 台）";
     $("namedList").innerHTML = named.map(function (n) {
       return '<span class="pill">' + esc(n.name) + ' <b>' + esc(n.key) + '</b></span>';
     }).join("");
