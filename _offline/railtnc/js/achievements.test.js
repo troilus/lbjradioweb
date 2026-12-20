@@ -54,13 +54,11 @@ function tdcsEntry(over) {
 test('catalog and rail line catalog parse', () => {
   const cat = A.parseCatalog(CAT);
   assert.ok(cat);
-  assert.equal(cat.revision, 4);
-  assert.equal(cat.achievements.length, 344);
-  assert.equal(cat.namedLocos.length, 12);
-  const gong = cat.namedLocos.find((n) => n.key === 'HXD3D-0039');
-  assert.equal(gong.name, '共青团号');
-  assert.ok(cat.namedLocos.find((n) => n.key === 'FXN3C-0127' && n.name === '奋进号'));
-  assert.ok(cat.namedLocos.find((n) => n.key === 'FXN3C-0111' && n.name === '先行号'));
+  assert.equal(cat.revision, 5);
+  assert.equal(cat.achievements.length, 331);
+  /* named-loco achievements are hidden for now (stashed in the App repo) */
+  assert.equal(cat.namedLocos.length, 0);
+  assert.equal(cat.achievements.some((a) => a.category === 'named'), false);
   const rail = A.buildRailCatalog(RAIL);
   assert.ok(rail);
   assert.equal(rail.lines.length, 2345);
@@ -111,19 +109,38 @@ test('repdigit train number, sequential loco and km post patterns', () => {
   assert.equal(eng.hitCount('num_loco_repdigit'), before + 1);
 });
 
-test('named locomotive, route catalog and train type from LBJ detail', () => {
-  const eng = makeEngine();
+test('named locomotive matching still works when a catalog defines namedLocos', () => {
+  /* The published catalog hides named locos (rev 5), so use a tiny catalog
+   * with one entry to keep the engine capability covered. */
+  const mini = {
+    schema: 1, revision: 1, categories: [{ id: 'named', name: '命名机车', order: 1 }],
+    namedLocos: [{ key: 'HXD3D-1893', name: '毛泽东号', model: 'HXD3D', number: 1893 }],
+    achievements: [{
+      id: 'named_maozedong', category: 'named', name: '毛泽东号', desc: '收到「毛泽东号」HXD3D-1893',
+      icon: '🚩', rarity: 'epic', points: 150,
+      rule: { conds: [{ set: 'namedLocos', any: ['HXD3D-1893'] }], repeat: { set: 'pageNamed', any: ['HXD3D-1893'] } },
+    }],
+  };
+  const eng = A.create({ catalog: JSON.stringify(mini), railLines: RAIL });
   const d = lbjDetail();
   eng.onLbj(d, d, true, true);
   const st = eng.state();
   assert.ok(st.unlocks.named_maozedong > 0);
   assert.ok(st.sets.locoKeys && st.sets.locoKeys['HXD3D-1893']);
+  assert.ok(st.sets.namedLocos && st.sets.namedLocos['HXD3D-1893']);
+  assert.equal(st.tallies.namedLocos['HXD3D-1893'], 1);
+  assert.equal(eng.hitCount('named_maozedong'), 1);
+});
+
+test('route catalog and train type from LBJ detail (published catalog)', () => {
+  const eng = makeEngine();
+  const d = lbjDetail();
+  eng.onLbj(d, d, true, true);
+  const st = eng.state();
   assert.ok(st.unlocks.line_jinghu > 0);
   assert.ok(st.sets.railLines['0002']);
   assert.ok(st.sets.railGroups.trunk);
-  assert.equal(st.tallies.namedLocos['HXD3D-1893'], 1);
   assert.equal(st.sets.lbjModels.HXD3D, 1);
-  /* X-前缀 detail page without a train number: K prefix not decoded here */
   assert.ok(st.counters['lbj.detail'] >= 1);
 });
 
@@ -146,7 +163,7 @@ test('TDCS frame unlocks tdcs achievements and shares train type / rail metrics'
   assert.ok(st.sets.tdcsClasses.D);
   assert.ok(st.sets.trainTypes && Object.keys(st.sets.trainTypes).length === 1);
   assert.ok(st.sets.models.HXD3D);
-  assert.equal(st.tallies.namedLocos['HXD3D-1893'], 1);
+  assert.ok(st.sets.locoKeys['HXD3D-1893']);
   /* TDCS test frame only counts frames/test, not fields */
   const before = st.counters['tdcs.maxWeight'];
   const tf = tdcsEntry({ id: 2, test: true, weight: 99999, speed: 999, cars: 250 });
