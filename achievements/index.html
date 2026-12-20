@@ -479,6 +479,13 @@
     "distinct.bureaus": "担当局段数",
     "distinct.bureauGroups": "铁路局集团数",
     "distinct.trainModels": "时刻表列车车型数",
+    "distinct.stations": "时刻表车站数",
+    "distinct.ttLines": "时刻表区间线路数",
+    "distinct.railLines": "线路图鉴线路数",
+    "distinct.railTrunk": "跨局干线数",
+    "distinct.railHsr": "客运专线数",
+    "distinct.railLocal": "局管内线路数",
+    "distinct.railGroups": "线路分组数",
     "time.runMax": "车次最长运行时长 (分钟)",
     "time.runMin": "车次最短运行时长 (分钟)",
     "time.totalKmMax": "车次全程最远里程 (km)",
@@ -587,7 +594,8 @@
       tdcsClasses: 8, tdcsLocoTypes: 21, tdcsStations: 34, tdcsSigs: 6, tdcsCrews: 4,
       allTrains: 214, specialNums: 12, trainRepdigit: 2, locoRepdigit: 3, kmSeq: 1,
       lbjAddrs: 4, lbjCells: 9,
-      bureaus: 14, bureauGroups: 6, trainModels: 5
+      bureaus: 14, bureauGroups: 6, trainModels: 5,
+      stations: 86, ttLines: 41, railLines: 23, railTrunk: 9, railHsr: 8, railLocal: 6, railGroups: 5
     },
     days: demoDays(),
     hours: 0x3F7DFF, /* 18 of 24 hours covered */
@@ -621,6 +629,23 @@
       "tt_km_3000": 1796600000000,
       "tt_stops_40": 1796900000000,
       "tt_trainmodels_3": 1795700000000,
+      "line_jinghu": 1794500000000,
+      "line_jingguang": 1794600000000,
+      "line_jinghu_hsr": 1795200000000,
+      "line_jingguang_hsr": 1795300000000,
+      "line_hukun": 1796400000000,
+      "line_trunk_3": 1794300000000,
+      "line_hsr_3": 1794800000000,
+      "line_group_3": 1795000000000,
+      "line_total_10": 1795100000000,
+      "st_first": 1794000000000,
+      "st_beijing": 1794100000000,
+      "st_shanghai": 1794500000000,
+      "st_guangzhou": 1796400000000,
+      "st_wuhan": 1795800000000,
+      "st_30": 1795900000000,
+      "tt_line_5": 1794700000000,
+      "tt_line_20": 1796600000000,
       "num_loco_repdigit": 1794400000000,
       "num_train_repdigit": 1795800000000,
       "num_loco_repdigit_3": 1797400000000,
@@ -873,6 +898,9 @@
     ));
     add("🛣️", "全程最远", "time.totalKmMax", "km");
     add("🚄", "列车车型", "distinct.trainModels", "种");
+    add("🚉", "最多车站", "distinct.stations", "个");
+    add("🛤️", "图鉴线路", "distinct.railLines", "条");
+    add("🚩", "线路分组", "distinct.railGroups", "组");
 
     /* Most-repeated achievement (达成次数). */
     var maxHit = null, maxN = 0;
