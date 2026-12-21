@@ -54,8 +54,8 @@ function tdcsEntry(over) {
 test('catalog and rail line catalog parse', () => {
   const cat = A.parseCatalog(CAT);
   assert.ok(cat);
-  assert.equal(cat.revision, 5);
-  assert.equal(cat.achievements.length, 331);
+  assert.equal(cat.revision, 6);
+  assert.equal(cat.achievements.length, 318);
   /* named-loco achievements are hidden for now (stashed in the App repo) */
   assert.equal(cat.namedLocos.length, 0);
   assert.equal(cat.achievements.some((a) => a.category === 'named'), false);

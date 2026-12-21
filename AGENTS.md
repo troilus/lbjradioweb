@@ -69,6 +69,13 @@
   revision 5（331 项，去掉 `named` 分类、13 项命名机车成就与 `namedLocos` 表；暂存于
   App 仓库 `android/achievements-named-pending.json`），离线 ZIP 同步重打包。
   1.1.2：网页标签与 App 侧栏/标题统一写作「成就(测试)」。
+  1.1.3：成就规则按 TB/T 3325-2013 与用户样本（`js/fixtures/lbj_samples.json` /
+  `tdcs_samples.json`，回放脚本 `js/fixtures/card_audit.js`）修订为 revision 6（318 项）：
+  信号机种类全图鉴 5 种（出站/进站/通过/预告/容许）、信号机 7 种、乘务 4 种；删除
+  TDCS 方向类（帧内无方向字段）、帧数/页级与无效页彩蛋成就；TDCS 全字段齐全卡、
+  RSSI 阈值调整（LBJ ≥-90 / ≤-120，TDCS ≥-85）、机车号/司机号/计长难度调整。
+  计划中的引擎口径（尚未改代码）：按合并后卡片统计一次，LBJ 仅统计有效短报文
+  （车次/速度/公里标齐全无乱码）与完整解码长报文，TDCS 全部 CRC 帧有效。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
