@@ -2317,29 +2317,12 @@
   function renderAchvProfile() {
     const el = $('achv-profile');
     if (!el || !achv) return;
-    const p = achv.profile();
     el.innerHTML =
       '<div class="achv-avatar">🙂</div>' +
       '<div class="achv-who">' +
-      '<div class="achv-name">' + (p.name ? esc(p.name) : '未设置用户名') +
+      '<div class="achv-name">本机成就进度' +
       '<span class="tag">' + esc(achv.catalogSource() || '') + '</span></div>' +
-      '</div>' +
-      '<div class="acts">' +
-      '<input id="achv-name-input" class="achv-name-input" type="text" maxlength="20" ' +
-      'placeholder="用户名（最多 20 字）" value="' + esc(p.name || '') + '">' +
-      '<button id="achv-name-save" class="btn" type="button">保存用户名</button>' +
       '</div>';
-    $('achv-name-save').addEventListener('click', () => {
-      achv.setUserName($('achv-name-input').value);
-      achvNote('用户名已保存');
-      renderAchvProfile();
-    });
-    const nameInput = $('achv-name-input');
-    if (nameInput) {
-      nameInput.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') $('achv-name-save').click();
-      });
-    }
   }
   function achvAchFor(metricName, value) {
     const cat = achv.catalog();
@@ -2604,7 +2587,98 @@
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
-    achvNote('已导出成就 JSON（可导入手机 App 或其它浏览器）');
+    achvNote('已导出成就 JSON（合并导入不会覆盖本机数据）');
+  }
+
+  /* ------------------------- card records import/export ------------------- */
+
+  function cardsExportJson() {
+    const lbj = state.lbjStore.entries.map((e) => ({
+      hits: e.hits || 1,
+      time: e.time,
+      rssi: e.rssi,
+      raw: (e.raw || []).map((p) => ({
+        addr: p.addr, func: p.func, bcd: p.bcd,
+        rssi: p.rssi == null ? e.rssi : p.rssi,
+        time: p.time || e.time,
+      })),
+    })).filter((c) => c.raw.length);
+    const tdcs = state.tdcsStore.entries.map((e) => ({
+      hits: e.hits || 1,
+      time: e.time,
+      rssi: e.rssi,
+      raw: Array.from(e.raw || []),
+    })).filter((c) => c.raw.length >= 45);
+    return JSON.stringify({
+      kind: 'lbj-cards', schema: 1, exportedAt: Date.now(), lbj, tdcs,
+    }, null, 2);
+  }
+
+  function cardsDownload() {
+    const blob = new Blob([cardsExportJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    a.href = url;
+    a.download = 'lbj-cards-' + d.getFullYear() + achvPad2(d.getMonth() + 1) +
+      achvPad2(d.getDate()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+    achvNote('已导出 LBJ/TDCS 卡片 JSON');
+  }
+
+  function cardsImportText(text) {
+    let obj;
+    try { obj = JSON.parse(String(text || '')); } catch (e) {
+      return { ok: false, message: '卡片文件不是有效 JSON' };
+    }
+    if (!obj || obj.kind !== 'lbj-cards' || (!Array.isArray(obj.lbj) && !Array.isArray(obj.tdcs))) {
+      return { ok: false, message: '不是卡片数据（需要 lbj-cards JSON）' };
+    }
+    const touchedLbj = [];
+    const touchedTdcs = [];
+    for (const card of obj.lbj || []) {
+      let ent = null;
+      const pages = (card.raw || []).slice()
+        .sort((a, b) => (a.time || 0) - (b.time || 0));
+      for (const p of pages) {
+        if (!p || typeof p.bcd !== 'string') continue;
+        ent = state.lbjStore.upsert({
+          addr: p.addr, func: p.func, bcd: p.bcd, len: p.bcd.length,
+          err: 0, cor: 0, time: p.time || card.time || Date.now(),
+          rssi: p.rssi == null ? (card.rssi || 0) : p.rssi, tMs: 0, wave: null,
+        });
+      }
+      if (ent) {
+        ent.hits = Math.max(ent.hits || 1, card.hits || 1);
+        touchedLbj.push(ent);
+      }
+    }
+    for (const card of obj.tdcs || []) {
+      if (!Array.isArray(card.raw) || card.raw.length < 45) continue;
+      const m = RailTdcs.parse(new Uint8Array(card.raw));
+      if (!m) continue;
+      m.time = card.time || Date.now();
+      m.rssi = card.rssi || 0;
+      m.tMs = 0;
+      m.wave = null;
+      const ent = state.tdcsStore.upsert(m);
+      ent.hits = Math.max(ent.hits || 1, card.hits || 1);
+      touchedTdcs.push(ent);
+    }
+    saveState();
+    if (achv && achv.catalog()) {
+      for (const ent of touchedLbj) achv.onLbj(ent, null, true, true);
+      for (const ent of touchedTdcs) achv.onTdcs(ent, null, true, true);
+    }
+    scheduleTables();
+    if (state.tab === 'achv') renderAchv();
+    render();
+    return {
+      ok: true,
+      message: '已合并卡片：LBJ ' + touchedLbj.length + ' 张，TDCS ' + touchedTdcs.length + ' 张',
+    };
   }
 
   $('btn-connect').addEventListener('click', connect);
@@ -2731,6 +2805,51 @@
   }
 
   if (achv) {
+    const achvImp = $('achv-import-btn');
+    if (achvImp) {
+      achvImp.addEventListener('click', () => {
+        const f = $('achv-file');
+        if (f) f.click();
+      });
+    }
+    const achvFile = $('achv-file');
+    if (achvFile) {
+      achvFile.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => { achvImportText(String(reader.result || '')); };
+        reader.onerror = () => achvNote('读取文件失败');
+        reader.readAsText(f);
+        ev.target.value = '';
+      });
+    }
+    const achvExp = $('achv-export-btn');
+    if (achvExp) achvExp.addEventListener('click', achvDownload);
+    const cardImp = $('cards-import-btn');
+    if (cardImp) {
+      cardImp.addEventListener('click', () => {
+        const f = $('cards-file');
+        if (f) f.click();
+      });
+    }
+    const cardFile = $('cards-file');
+    if (cardFile) {
+      cardFile.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = cardsImportText(String(reader.result || ''));
+          achvNote(res.message);
+        };
+        reader.onerror = () => achvNote('读取卡片文件失败');
+        reader.readAsText(f);
+        ev.target.value = '';
+      });
+    }
+    const cardExp = $('cards-export-btn');
+    if (cardExp) cardExp.addEventListener('click', cardsDownload);
     const ttBtn = $('achv-load-tt');
     if (ttBtn) ttBtn.addEventListener('click', achvLoadTimetable);
     const search = $('achv-search');

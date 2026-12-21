@@ -1074,7 +1074,13 @@ canvas.wave {
     <div id="achv-records" class="achv-records"></div>
     <div class="achv-toolbar">
       <div class="achv-actions">
+        <button id="achv-import-btn" class="btn" type="button">导入成就</button>
+        <button id="achv-export-btn" class="btn" type="button">导出成就</button>
+        <button id="cards-import-btn" class="btn" type="button">导入卡片</button>
+        <button id="cards-export-btn" class="btn" type="button">导出卡片</button>
         <button id="achv-load-tt" class="btn" type="button" title="加载时刻表数据（约 9.5 MB）以统计局段、运行时长、车站与区间线路">加载时刻表补全</button>
+        <input id="achv-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+        <input id="cards-file" type="file" accept=".json,application/json" hidden>
         <div id="achv-tt-progress" class="achv-tt-progress hidden">
           <div class="bar"><i id="achv-tt-bar"></i></div>
           <span id="achv-tt-text">0%</span>
@@ -6188,7 +6194,7 @@ canvas.wave {
  *
  * Same data as the Android app:
  *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
- *   - state:   { model: 3, owner, name, counters, sets, hours, days, unlocks,
+ *   - state:   { model: 4, owner, name, counters, sets, hours, days, unlocks,
  *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
@@ -6450,6 +6456,23 @@ canvas.wave {
         put(stem + '高', l);
       }
     });
+    function editDistance(a, b) {
+      if (a === b) return 0;
+      const m = a.length, n = b.length;
+      if (!m || !n) return Math.max(m, n);
+      let prev = new Array(n + 1);
+      let cur = new Array(n + 1);
+      for (let j = 0; j <= n; j++) prev[j] = j;
+      for (let i = 1; i <= m; i++) {
+        cur[0] = i;
+        for (let j = 1; j <= n; j++) {
+          const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        }
+        [prev, cur] = [cur, prev];
+      }
+      return prev[n];
+    }
     return {
       lines, groups, byNo,
       display(no) { const l = byNo[no]; return l ? l.name + '（' + l.no + '）' : no; },
@@ -6460,6 +6483,29 @@ canvas.wave {
         const n = normLine(route);
         return (n && index[n]) ? index[n].slice() : [];
       },
+      /** Exact -> punctuation/extra-letter stripped -> 1–2 char typo tolerant. */
+      resolve(route) {
+        const n = normLine(route);
+        if (!n) return { lines: [], key: '', fuzzy: false };
+        if (index[n]) return { lines: index[n].slice(), key: n, fuzzy: false };
+        let base = n.replace(/[（）()·_\-[\]?]/g, '').replace(/[A-Za-z]+$/, '');
+        if (base && index[base]) return { lines: index[base].slice(), key: base, fuzzy: true };
+        if (!base) base = n;
+        let best = null;
+        let bestD = 99;
+        let bestKey = '';
+        for (const k of Object.keys(index)) {
+          if (Math.abs(k.length - base.length) > 2) continue;
+          const d = editDistance(k, base);
+          const limit = base.length >= 5 ? 2 : 1;
+          if (d > limit) continue;
+          if (d < bestD) { best = index[k]; bestD = d; bestKey = k; }
+          else if (d === bestD) best = null;
+        }
+        return best
+          ? { lines: best.slice(), key: bestKey, fuzzy: true }
+          : { lines: [], key: n, fuzzy: false };
+      },
     };
   }
 
@@ -6467,7 +6513,7 @@ canvas.wave {
 
   function emptyState() {
     return {
-      schema: 1, model: 3, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 4, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -6544,7 +6590,7 @@ canvas.wave {
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, model: 3, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 4, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -6914,7 +6960,7 @@ canvas.wave {
         const raw = storage.getItem(key);
         if (raw) {
           const obj = JSON.parse(raw);
-          const oldModel = !obj || Number(obj.model) !== 3;
+          const oldModel = !obj || Number(obj.model) !== 4;
           st = normState(obj);
           /* One-time upgrade from the old per-page/per-frame stats: keep the
            * profile, drop the counters and let backfill rebuild them from the
@@ -7382,18 +7428,30 @@ canvas.wave {
           if (dd.pref) { cSet('lbjPrefixes', dd.pref); ct('lbjPrefixes', dd.pref); }
           if (dd.reg) { cSet('lbjRegs', dd.reg); ct('lbjRegs', dd.reg); }
           if (dd.route) {
-            cSet('lbjRoutes', dd.route);
-            cSet('routes', dd.route);
-            ct('routes', dd.route);
-            if (rail) {
-              rail.match(dd.route).forEach((line) => {
+            const resolved = rail ? rail.resolve(dd.route) : null;
+            if (resolved && resolved.lines.length) {
+              const canonical = resolved.lines[0].name;
+              cSet('lbjRoutes', canonical);
+              cSet('routes', canonical);
+              ct('routes', canonical);
+              for (const line of resolved.lines) {
                 cSet('railLines', line.no);
                 ct('railLines', line.no);
                 cSet('railGroups', line.group);
                 if (line.group === 'trunk') { cSet('railTrunk', line.no); ct('railTrunk', line.no); }
                 else if (line.group === 'hsr') { cSet('railHsr', line.no); ct('railHsr', line.no); }
                 else { cSet('railLocal', line.no); ct('railLocal', line.no); }
-              });
+              }
+            } else if (resolved) {
+              /* 图鉴里没有、但字符像真实线路名：单独收集，不计入 routes / 成就。 */
+              if (routeOk(dd.route)) {
+                cSet('unmatchedRoutes', dd.route);
+                ct('unmatchedRoutes', dd.route);
+              }
+            } else {
+              cSet('lbjRoutes', dd.route);
+              cSet('routes', dd.route);
+              ct('routes', dd.route);
             }
           }
           if (dd.lat != null && dd.lon != null) {
@@ -10492,29 +10550,12 @@ canvas.wave {
   function renderAchvProfile() {
     const el = $('achv-profile');
     if (!el || !achv) return;
-    const p = achv.profile();
     el.innerHTML =
       '<div class="achv-avatar">🙂</div>' +
       '<div class="achv-who">' +
-      '<div class="achv-name">' + (p.name ? esc(p.name) : '未设置用户名') +
+      '<div class="achv-name">本机成就进度' +
       '<span class="tag">' + esc(achv.catalogSource() || '') + '</span></div>' +
-      '</div>' +
-      '<div class="acts">' +
-      '<input id="achv-name-input" class="achv-name-input" type="text" maxlength="20" ' +
-      'placeholder="用户名（最多 20 字）" value="' + esc(p.name || '') + '">' +
-      '<button id="achv-name-save" class="btn" type="button">保存用户名</button>' +
       '</div>';
-    $('achv-name-save').addEventListener('click', () => {
-      achv.setUserName($('achv-name-input').value);
-      achvNote('用户名已保存');
-      renderAchvProfile();
-    });
-    const nameInput = $('achv-name-input');
-    if (nameInput) {
-      nameInput.addEventListener('keydown', (ev) => {
-        if (ev.key === 'Enter') $('achv-name-save').click();
-      });
-    }
   }
   function achvAchFor(metricName, value) {
     const cat = achv.catalog();
@@ -10779,7 +10820,98 @@ canvas.wave {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
-    achvNote('已导出成就 JSON（可导入手机 App 或其它浏览器）');
+    achvNote('已导出成就 JSON（合并导入不会覆盖本机数据）');
+  }
+
+  /* ------------------------- card records import/export ------------------- */
+
+  function cardsExportJson() {
+    const lbj = state.lbjStore.entries.map((e) => ({
+      hits: e.hits || 1,
+      time: e.time,
+      rssi: e.rssi,
+      raw: (e.raw || []).map((p) => ({
+        addr: p.addr, func: p.func, bcd: p.bcd,
+        rssi: p.rssi == null ? e.rssi : p.rssi,
+        time: p.time || e.time,
+      })),
+    })).filter((c) => c.raw.length);
+    const tdcs = state.tdcsStore.entries.map((e) => ({
+      hits: e.hits || 1,
+      time: e.time,
+      rssi: e.rssi,
+      raw: Array.from(e.raw || []),
+    })).filter((c) => c.raw.length >= 45);
+    return JSON.stringify({
+      kind: 'lbj-cards', schema: 1, exportedAt: Date.now(), lbj, tdcs,
+    }, null, 2);
+  }
+
+  function cardsDownload() {
+    const blob = new Blob([cardsExportJson()], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const d = new Date();
+    a.href = url;
+    a.download = 'lbj-cards-' + d.getFullYear() + achvPad2(d.getMonth() + 1) +
+      achvPad2(d.getDate()) + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+    achvNote('已导出 LBJ/TDCS 卡片 JSON');
+  }
+
+  function cardsImportText(text) {
+    let obj;
+    try { obj = JSON.parse(String(text || '')); } catch (e) {
+      return { ok: false, message: '卡片文件不是有效 JSON' };
+    }
+    if (!obj || obj.kind !== 'lbj-cards' || (!Array.isArray(obj.lbj) && !Array.isArray(obj.tdcs))) {
+      return { ok: false, message: '不是卡片数据（需要 lbj-cards JSON）' };
+    }
+    const touchedLbj = [];
+    const touchedTdcs = [];
+    for (const card of obj.lbj || []) {
+      let ent = null;
+      const pages = (card.raw || []).slice()
+        .sort((a, b) => (a.time || 0) - (b.time || 0));
+      for (const p of pages) {
+        if (!p || typeof p.bcd !== 'string') continue;
+        ent = state.lbjStore.upsert({
+          addr: p.addr, func: p.func, bcd: p.bcd, len: p.bcd.length,
+          err: 0, cor: 0, time: p.time || card.time || Date.now(),
+          rssi: p.rssi == null ? (card.rssi || 0) : p.rssi, tMs: 0, wave: null,
+        });
+      }
+      if (ent) {
+        ent.hits = Math.max(ent.hits || 1, card.hits || 1);
+        touchedLbj.push(ent);
+      }
+    }
+    for (const card of obj.tdcs || []) {
+      if (!Array.isArray(card.raw) || card.raw.length < 45) continue;
+      const m = RailTdcs.parse(new Uint8Array(card.raw));
+      if (!m) continue;
+      m.time = card.time || Date.now();
+      m.rssi = card.rssi || 0;
+      m.tMs = 0;
+      m.wave = null;
+      const ent = state.tdcsStore.upsert(m);
+      ent.hits = Math.max(ent.hits || 1, card.hits || 1);
+      touchedTdcs.push(ent);
+    }
+    saveState();
+    if (achv && achv.catalog()) {
+      for (const ent of touchedLbj) achv.onLbj(ent, null, true, true);
+      for (const ent of touchedTdcs) achv.onTdcs(ent, null, true, true);
+    }
+    scheduleTables();
+    if (state.tab === 'achv') renderAchv();
+    render();
+    return {
+      ok: true,
+      message: '已合并卡片：LBJ ' + touchedLbj.length + ' 张，TDCS ' + touchedTdcs.length + ' 张',
+    };
   }
 
   $('btn-connect').addEventListener('click', connect);
@@ -10906,6 +11038,51 @@ canvas.wave {
   }
 
   if (achv) {
+    const achvImp = $('achv-import-btn');
+    if (achvImp) {
+      achvImp.addEventListener('click', () => {
+        const f = $('achv-file');
+        if (f) f.click();
+      });
+    }
+    const achvFile = $('achv-file');
+    if (achvFile) {
+      achvFile.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => { achvImportText(String(reader.result || '')); };
+        reader.onerror = () => achvNote('读取文件失败');
+        reader.readAsText(f);
+        ev.target.value = '';
+      });
+    }
+    const achvExp = $('achv-export-btn');
+    if (achvExp) achvExp.addEventListener('click', achvDownload);
+    const cardImp = $('cards-import-btn');
+    if (cardImp) {
+      cardImp.addEventListener('click', () => {
+        const f = $('cards-file');
+        if (f) f.click();
+      });
+    }
+    const cardFile = $('cards-file');
+    if (cardFile) {
+      cardFile.addEventListener('change', (ev) => {
+        const f = ev.target.files && ev.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = cardsImportText(String(reader.result || ''));
+          achvNote(res.message);
+        };
+        reader.onerror = () => achvNote('读取卡片文件失败');
+        reader.readAsText(f);
+        ev.target.value = '';
+      });
+    }
+    const cardExp = $('cards-export-btn');
+    if (cardExp) cardExp.addEventListener('click', cardsDownload);
     const ttBtn = $('achv-load-tt');
     if (ttBtn) ttBtn.addEventListener('click', achvLoadTimetable);
     const search = $('achv-search');

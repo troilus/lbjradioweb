@@ -157,7 +157,7 @@ test('card model: LBJ dirty pages are ignored, valid halves merge once', () => {
   st = eng.state();
   assert.equal(st.counters['lbj.full'], 1);
   assert.equal(st.sets.lbjModels.HXD3D, 1);
-  assert.equal(st.sets.routes['京沪线'], 1);
+  assert.equal(st.sets.routes['京沪'], 1);
 });
 
 test('card model: TDCS merges frames once; negative km and unknown models stay out', () => {
@@ -485,7 +485,7 @@ test('sample replay: user LBJ/TDCS fixtures follow the merged-card model', () =>
   const st = eng.state();
   const cat = A.parseCatalog(CAT);
   const unlocked = cat.achievements.filter((a) => st.unlocks[a.id] !== undefined).length;
-  assert.equal(unlocked, 61);
+  assert.equal(unlocked, 60);
   assert.equal(st.counters['count.lbj'], 27);
   assert.equal(st.counters['count.tdcs'], 56);
   assert.equal(st.counters['lbj.short'], 23);

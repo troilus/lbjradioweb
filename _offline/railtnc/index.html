@@ -117,7 +117,13 @@
     <div id="achv-records" class="achv-records"></div>
     <div class="achv-toolbar">
       <div class="achv-actions">
+        <button id="achv-import-btn" class="btn" type="button">导入成就</button>
+        <button id="achv-export-btn" class="btn" type="button">导出成就</button>
+        <button id="cards-import-btn" class="btn" type="button">导入卡片</button>
+        <button id="cards-export-btn" class="btn" type="button">导出卡片</button>
         <button id="achv-load-tt" class="btn" type="button" title="加载时刻表数据（约 9.5 MB）以统计局段、运行时长、车站与区间线路">加载时刻表补全</button>
+        <input id="achv-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
+        <input id="cards-file" type="file" accept=".json,application/json" hidden>
         <div id="achv-tt-progress" class="achv-tt-progress hidden">
           <div class="bar"><i id="achv-tt-bar"></i></div>
           <span id="achv-tt-text">0%</span>

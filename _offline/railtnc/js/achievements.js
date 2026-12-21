@@ -2,7 +2,7 @@
  *
  * Same data as the Android app:
  *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
- *   - state:   { model: 3, owner, name, counters, sets, hours, days, unlocks,
+ *   - state:   { model: 4, owner, name, counters, sets, hours, days, unlocks,
  *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
@@ -264,6 +264,23 @@
         put(stem + '高', l);
       }
     });
+    function editDistance(a, b) {
+      if (a === b) return 0;
+      const m = a.length, n = b.length;
+      if (!m || !n) return Math.max(m, n);
+      let prev = new Array(n + 1);
+      let cur = new Array(n + 1);
+      for (let j = 0; j <= n; j++) prev[j] = j;
+      for (let i = 1; i <= m; i++) {
+        cur[0] = i;
+        for (let j = 1; j <= n; j++) {
+          const cost = a.charCodeAt(i - 1) === b.charCodeAt(j - 1) ? 0 : 1;
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
+        }
+        [prev, cur] = [cur, prev];
+      }
+      return prev[n];
+    }
     return {
       lines, groups, byNo,
       display(no) { const l = byNo[no]; return l ? l.name + '（' + l.no + '）' : no; },
@@ -274,6 +291,29 @@
         const n = normLine(route);
         return (n && index[n]) ? index[n].slice() : [];
       },
+      /** Exact -> punctuation/extra-letter stripped -> 1–2 char typo tolerant. */
+      resolve(route) {
+        const n = normLine(route);
+        if (!n) return { lines: [], key: '', fuzzy: false };
+        if (index[n]) return { lines: index[n].slice(), key: n, fuzzy: false };
+        let base = n.replace(/[（）()·_\-[\]?]/g, '').replace(/[A-Za-z]+$/, '');
+        if (base && index[base]) return { lines: index[base].slice(), key: base, fuzzy: true };
+        if (!base) base = n;
+        let best = null;
+        let bestD = 99;
+        let bestKey = '';
+        for (const k of Object.keys(index)) {
+          if (Math.abs(k.length - base.length) > 2) continue;
+          const d = editDistance(k, base);
+          const limit = base.length >= 5 ? 2 : 1;
+          if (d > limit) continue;
+          if (d < bestD) { best = index[k]; bestD = d; bestKey = k; }
+          else if (d === bestD) best = null;
+        }
+        return best
+          ? { lines: best.slice(), key: bestKey, fuzzy: true }
+          : { lines: [], key: n, fuzzy: false };
+      },
     };
   }
 
@@ -281,7 +321,7 @@
 
   function emptyState() {
     return {
-      schema: 1, model: 3, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 4, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -358,7 +398,7 @@
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, model: 3, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 4, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -728,7 +768,7 @@
         const raw = storage.getItem(key);
         if (raw) {
           const obj = JSON.parse(raw);
-          const oldModel = !obj || Number(obj.model) !== 3;
+          const oldModel = !obj || Number(obj.model) !== 4;
           st = normState(obj);
           /* One-time upgrade from the old per-page/per-frame stats: keep the
            * profile, drop the counters and let backfill rebuild them from the
@@ -1196,18 +1236,30 @@
           if (dd.pref) { cSet('lbjPrefixes', dd.pref); ct('lbjPrefixes', dd.pref); }
           if (dd.reg) { cSet('lbjRegs', dd.reg); ct('lbjRegs', dd.reg); }
           if (dd.route) {
-            cSet('lbjRoutes', dd.route);
-            cSet('routes', dd.route);
-            ct('routes', dd.route);
-            if (rail) {
-              rail.match(dd.route).forEach((line) => {
+            const resolved = rail ? rail.resolve(dd.route) : null;
+            if (resolved && resolved.lines.length) {
+              const canonical = resolved.lines[0].name;
+              cSet('lbjRoutes', canonical);
+              cSet('routes', canonical);
+              ct('routes', canonical);
+              for (const line of resolved.lines) {
                 cSet('railLines', line.no);
                 ct('railLines', line.no);
                 cSet('railGroups', line.group);
                 if (line.group === 'trunk') { cSet('railTrunk', line.no); ct('railTrunk', line.no); }
                 else if (line.group === 'hsr') { cSet('railHsr', line.no); ct('railHsr', line.no); }
                 else { cSet('railLocal', line.no); ct('railLocal', line.no); }
-              });
+              }
+            } else if (resolved) {
+              /* 图鉴里没有、但字符像真实线路名：单独收集，不计入 routes / 成就。 */
+              if (routeOk(dd.route)) {
+                cSet('unmatchedRoutes', dd.route);
+                ct('unmatchedRoutes', dd.route);
+              }
+            } else {
+              cSet('lbjRoutes', dd.route);
+              cSet('routes', dd.route);
+              ct('routes', dd.route);
             }
           }
           if (dd.lat != null && dd.lon != null) {
