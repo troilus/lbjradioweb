@@ -20,6 +20,8 @@
     const zipLink = document.getElementById("companionZipLink");
     const zipMeta = document.getElementById("companionZipMeta");
     const zipRefreshBtn = document.getElementById("companionZipRefresh");
+    const apkCard = link ? link.closest(".companion-card") : null;
+    const changelogBody = apkCard ? apkCard.querySelector(".companion-changelog-body") : null;
 
     let loaded = false;
     let loading = false;
@@ -97,6 +99,47 @@
         }
     }
 
+    /* The static changelog is historical; the current release notes come from
+     * archive/LBJCompanion-latest.json so a new APK publish always shows up. */
+    async function loadLatestNotes() {
+        if (!changelogBody) return;
+        try {
+            const res = await fetch("archive/LBJCompanion-latest.json?t=" + Date.now(), {
+                cache: "no-store"
+            });
+            if (!res.ok) return;
+            const info = await res.json();
+            const version = String(info.version || "").replace(/^v/i, "").trim();
+            if (!version) return;
+            if (changelogBody.querySelector(`[data-version="${version}"]`)) return;
+            const notes = Array.isArray(info.notes) ? info.notes : [];
+            const item = document.createElement("div");
+            item.className = "companion-release-item";
+            item.dataset.version = version;
+            const head = document.createElement("div");
+            head.className = "companion-release-head";
+            const title = document.createElement("strong");
+            title.textContent = "v" + version;
+            const date = document.createElement("span");
+            date.textContent = info.published || "";
+            head.append(title, date);
+            item.append(head);
+            if (notes.length) {
+                const list = document.createElement("ul");
+                list.className = "companion-release-list";
+                for (const note of notes) {
+                    const li = document.createElement("li");
+                    li.textContent = String(note);
+                    list.append(li);
+                }
+                item.append(list);
+            }
+            changelogBody.prepend(item);
+        } catch (error) {
+            console.warn("Companion latest notes failed:", error);
+        }
+    }
+
     async function load(force) {
         if (loading) return;
         loading = true;
@@ -120,6 +163,8 @@
     ui.onViewChange(detail => {
         if (detail.view === "companion" && !loaded) load(false);
     });
+
+    loadLatestNotes();
 
     for (const btn of [refreshBtn, zipRefreshBtn]) {
         if (btn) btn.addEventListener("click", () => load(true));
