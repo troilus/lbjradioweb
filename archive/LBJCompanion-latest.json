@@ -1,10 +1,9 @@
 {
-  "version": "0.1.2",
-  "versionCode": 17,
-  "published": "2026-12-20",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.2.apk",
+  "version": "0.1.3",
+  "versionCode": 21,
+  "published": "2026-12-21",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.3.apk",
   "notes": [
-    "关键词提醒：设置 → 通知里新增「仅关键词提醒」开关，可添加多个车次、车型、车号关键词。",
-    "新卡片提示：在记录页查看历史消息时不再自动跳回第一个卡片，顶部会显示「回到顶部」或「x个新卡片」小标签，点击回到顶部。"
+    "更新成就系统"
   ]
 }
