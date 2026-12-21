@@ -420,6 +420,7 @@
     const d = detailCells;
     const sb = shortCells;
 
+    const now = m.time || Date.now();
     const e = {
       addr: a,
       func: m.func,
@@ -433,10 +434,12 @@
       hasShort,
       hasDetail,
       have: hasShort || hasDetail,
-      time: m.time || Date.now(),
+      time: now,
       rssi: m.rssi || 0,
       tMs: m.tMs || 0,
       wave: m.wave || null,
+      lastShortTime: hasShort ? now : undefined,
+      lastDetailTime: hasDetail ? now : undefined,
       dir: m.func === 1 ? '下行' : m.func === 3 ? '上行' : '--',
     };
 
@@ -585,8 +588,12 @@
       }
       if (e.addr) ent.addr = e.addr;
     }
-    ent.det = e.det;
-    ent.merged = e.merged;
+    /* Normalise the card-level page flags from the two halves.  Android's
+     * RailRecord has only hasShort/hasDetail; det/merged used to be copied
+     * from the last page and made a merged card read as "short" or "detail"
+     * after a short page arrived last. */
+    ent.det = ent.hasDetail;
+    ent.merged = ent.hasShort && ent.hasDetail;
     ent.err = e.err;
     ent.cor = e.cor;
     ent.rawOnly = ent.quality === 2 || !(ent.trainNumber > 0);
@@ -615,20 +622,57 @@
       this.version = (this.version || 0) + 1;
     }
 
-    /* Older page loads predate the Android-aligned fields: convert them so a
-     * restored store neither double-cards nor hides everything.  A detail-only
-     * card used to carry the borrowed session number as its own trainKey;
-     * move it back to sessTrainKey and let coalesce() fold it into the real
-     * card when one is nearby. */
+    /* Older page loads predate the Android-aligned fields.  They stored a
+     * merged short+detail card with det=true, merged=false and the short
+     * fields on the same entry, so "det && !merged" is NOT a detail-only
+     * card when detail fields are present.  Rebuild hasShort/hasDetail from
+     * the old fields, repair cards the buggy 1.0.6 migration already turned
+     * into borrowed detail-only cards, and keep a real detail-only card
+     * (no own train number) as the display-only "D846*" card Android uses. */
     migrate() {
       for (const e of this.entries) {
-        if (e.hasShort === undefined) {
-          const wasDet = !!e.det;
-          const wasMerged = !!e.merged;
-          e.hasShort = wasMerged || !wasDet;
-          e.hasDetail = wasDet;
-          if (wasDet && !wasMerged && e.trainKey) {
-            e.sessTrainKey = e.trainKey;
+        const report = e.addr === undefined ? true : isLbj(Number(e.addr) || 0);
+        const oldFmt = e.report === undefined && e.len === undefined;
+        const detailFields = !!(e.pref || e.reg || e.modelCode != null ||
+          (e.model && e.model !== '--') || e.route !== undefined ||
+          e.lonDeg != null || e.latDeg != null);
+        if (oldFmt) {
+          if (e.hasShort === undefined) {
+            const wasDet = !!e.det;
+            const wasMerged = !!e.merged;
+            const hasDetail = report && (wasDet || wasMerged || detailFields);
+            const shortFields = !!(e.trainKey ||
+              (e.speed && e.speed !== '-') || (e.km && e.km !== '-') ||
+              (e.train && /\d/.test(String(e.train))));
+            let hasShort = false;
+            if (report) {
+              if (wasMerged || !hasDetail) hasShort = true;
+              else if (wasDet) hasShort = detailFields && shortFields;
+              else hasShort = true;          /* short page arrived last */
+            }
+            e.hasDetail = hasDetail;
+            e.hasShort = hasShort;
+            e.quality = (hasShort || hasDetail) ? (e.quality || 0) : 2;
+            e.hits = e.hits || 1;
+          } else {
+            /* 1.0.6/1.1.4 already migrated this old card: a merged card
+             * was saved with hasShort=false, trainKey="", sessTrainKey set
+             * and speed/km moved to sessSpeed/sessKm.  Restore it. */
+            if (!e.hasShort && e.hasDetail && e.sessTrainKey && detailFields) {
+              e.hasShort = true;
+              e.trainKey = e.sessTrainKey;
+              if (!e.speed || e.speed === '-') e.speed = e.sessSpeed || '-';
+              if (!e.km || e.km === '-') e.km = e.sessKm || '-';
+            }
+            if (e.hasShort && !e.hasDetail && detailFields) {
+              e.hasDetail = true;
+            }
+          }
+          /* A real detail-only old card keeps its borrowed short rows for
+           * display only; the old store had them in trainKey/speed/km. */
+          if (e.hasDetail && !e.hasShort && e.trainKey) {
+            const digits = digitsOf(String(e.trainKey));
+            if (digits) e.sessTrainKey = digits;
             if (e.speed && e.speed !== '-') e.sessSpeed = e.speed;
             if (e.km && e.km !== '-') e.sessKm = e.km;
             e.trainKey = '';
@@ -636,21 +680,32 @@
             e.speed = '-';
             e.km = '-';
           }
-          e.quality = (e.hasShort || e.hasDetail) ? (e.quality || 0) : 2;
+          if (e.quality === undefined) {
+            e.quality = (e.hasShort || e.hasDetail) ? 0 : 2;
+          }
           e.hits = e.hits || 1;
+          if (e.hasShort && !e.lastShortTime) e.lastShortTime = e.time;
+          if (e.hasDetail && !e.lastDetailTime) e.lastDetailTime = e.time;
         }
-        /* 1.0.6 stored trainKey but not trainNumber, so every old card was
-         * flagged rawOnly and hidden by default.  Fill it from trainKey, and
-         * keep a letter prefix that the old trainNo carried (V758). */
-        if (e.trainNumber === undefined) {
-          const digits = e.trainKey ? digitsOf(String(e.trainKey)) : '';
+        /* 1.0.6 stored trainKey but not trainNumber (or left 0 after the bad
+         * migration), so every old card was flagged rawOnly and hidden by
+         * default.  Fill it from trainKey, and keep a letter prefix that the
+         * old trainNo carried (V758). */
+        if (e.trainKey && !(e.trainNumber > 0)) {
+          const digits = digitsOf(String(e.trainKey));
           e.trainNumber = digits ? (parseInt(digits, 10) || 0) : 0;
+        } else if (e.trainNumber === undefined || e.trainNumber === null) {
+          e.trainNumber = 0;
         }
         if (!e.pref && e.trainNo) {
           const old = String(e.trainNo).replace(/^[^A-Za-z]+/, '');
           const p = (/^[A-Za-z]+/.exec(old) || [''])[0];
           if (p) e.pref = p.toUpperCase();
         }
+        if (e.hasShort && !e.lastShortTime) e.lastShortTime = e.time;
+        if (e.hasDetail && !e.lastDetailTime) e.lastDetailTime = e.time;
+        e.det = !!e.hasDetail;
+        e.merged = !!(e.hasShort && e.hasDetail);
         e.rawOnly = e.quality === 2 || !(e.trainNumber > 0);
         e.trainNo = e.trainKey ? displayTrain(e.pref, e.trainKey) : '--';
         e.displayTrain = entryTrainNo(e);

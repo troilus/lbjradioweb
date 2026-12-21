@@ -83,6 +83,12 @@
   计；达成次数 = 满足条件的卡片数。用户样本回放（`achievements.test.js` 最后一组）
   解锁 60/318。成就页：未解锁卡片灰显，新增状态筛选下拉（全部 / 仅已解锁 / 仅未解锁），
   去掉 UUID 显示与「复制 ID / 生成新 ID」按钮，最 · 纪录可收起（状态存 localStorage）。
+  1.1.6：修复旧版合并卡被迁移成「详情单页」的问题（`det=true, merged=false` 且带
+  详情字段的旧卡恢复 `hasShort/hasDetail`；已被 1.0.6 写成 `sessTrainKey` 的卡从
+  `sessKey/Speed/Km` 恢复；真正的新版详情单页仍显示 `D846*`）；`pageKind()` 改按
+  `hasShort/hasDetail` 显示合并/详情/短块，`mergeEntry()` 不再用最后一页覆盖页类型；
+  每张卡的原始页列表随 `localStorage` 持久化（安卓 `rawPages/rawPageTimes` 口径，
+  TDCS 原始帧字节也保留）。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；

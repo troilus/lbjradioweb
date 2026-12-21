@@ -103,6 +103,35 @@
     };
   }
 
+  /* Per-card raw pages survive a reload like Android's rawPages/rawPageTimes.
+   * LBJ pages are stored compactly (only what the detail panel and the
+   * achievements snapshot read); TDCS raw is a plain byte array. */
+  function packRawPage(p) {
+    if (!p || typeof p !== 'object') return null;
+    return {
+      t: p.time || 0,
+      a: p.addr || 0,
+      f: p.func == null ? 0 : p.func,
+      r: p.rssi == null ? 0 : p.rssi,
+      b: String(p.bcd == null ? '' : p.bcd),
+    };
+  }
+
+  function unpackRawPage(o) {
+    if (!o || typeof o !== 'object') return null;
+    if (typeof o.b === 'string') {
+      return {
+        time: Number(o.t) || 0,
+        addr: Number(o.a) || 0,
+        func: Number(o.f) || 0,
+        rssi: Number(o.r) || 0,
+        bcd: o.b,
+        len: o.b.length,
+      };
+    }
+    return o;
+  }
+
   function packEntry(e, withWave) {
     /* Keep every decoded field, LBJ or TDCS.  A fixed key list silently lost
      * new fields whenever either decoder grew. */
@@ -112,6 +141,13 @@
       const v = e[k];
       if (v === undefined || typeof v === 'function') continue;
       o[k] = v;
+    }
+    if (Array.isArray(e.raw) && e.raw.length) {
+      if (typeof e.raw[0] === 'number') o.raw = e.raw.slice();
+      else {
+        const pages = e.raw.map(packRawPage).filter(Boolean);
+        if (pages.length) o.raw = pages;
+      }
     }
     if (withWave && e.wave) o.wave = packWave(e.wave);
     return o;
@@ -138,10 +174,16 @@
     const items = (arr) => (arr || []).map((o) => {
       const e = {};
       for (const k of Object.keys(o)) {
-        if (k === 'wave') continue;
+        if (k === 'wave' || k === 'raw') continue;
         e[k] = o[k];
       }
-      e.raw = [];
+      if (Array.isArray(o.raw)) {
+        e.raw = typeof o.raw[0] === 'number'
+          ? o.raw.slice()
+          : o.raw.map(unpackRawPage).filter(Boolean);
+      } else {
+        e.raw = [];
+      }
       e.wave = unpackWave(o.wave);
       return e;
     });
@@ -337,7 +379,17 @@
   }
 
   function pageKind(e) {
-    return e.merged ? '合并' : e.det ? '详情' : '短块';
+    /* Card/page kind comes from the two halves (Android railFields():
+     * 短报文+详情 / 详情 / 短报文).  Old restored raw pages may lack the
+     * flags, so fall back to the old det/merged fields. */
+    const hasShort = e.hasShort !== undefined ? !!e.hasShort
+      : (!!e.merged || !e.det);
+    const hasDetail = e.hasDetail !== undefined ? !!e.hasDetail
+      : (!!e.det || !!e.merged);
+    if (hasShort && hasDetail) return '合并';
+    if (hasDetail) return '详情';
+    if (hasShort) return '短块';
+    return '原始';
   }
 
   function rawHex(raw) {

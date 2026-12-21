@@ -220,6 +220,101 @@ test('migrate keeps a letter prefix that only the old trainNo carried', () => {
   assert.equal(s.entries[0].rawOnly, false);
 });
 
+test('migrate restores an old merged card whose detail page arrived last', () => {
+  const s = new L.LbjStore();
+  s.entries = [{
+    id: 1, time: 1000, addr: 1234002, func: 3, det: true, merged: false,
+    trainKey: '758', trainNo: 'V758', pref: 'V', speed: '154', km: '1945.4',
+    model: 'FXD3-J', modelCode: 248, reg: '24800265', route: '成都枢纽',
+    lonDeg: 104.2, latDeg: 30.7,
+  }];
+  s.migrate();
+  const e = s.entries[0];
+  assert.equal(e.hasShort, true);
+  assert.equal(e.hasDetail, true);
+  assert.equal(e.trainKey, '758');
+  assert.equal(e.trainNumber, 758);
+  assert.equal(e.rawOnly, false);
+  assert.equal(e.displayTrain, 'V758');
+  assert.equal(e.speed, '154');
+  assert.equal(e.km, '1945.4');
+  assert.equal(e.merged, true);
+});
+
+test('migrate restores an old merged card whose short page arrived last', () => {
+  const s = new L.LbjStore();
+  s.entries = [{
+    id: 1, time: 1000, addr: 1234000, func: 3, det: false, merged: false,
+    trainKey: '758', trainNo: 'V758', pref: 'V', speed: '154', km: '1945.4',
+    model: 'FXD3-J', modelCode: 248, reg: '24800265', route: '成都枢纽',
+    lonDeg: 104.2, latDeg: 30.7,
+  }];
+  s.migrate();
+  const e = s.entries[0];
+  assert.equal(e.hasShort, true);
+  assert.equal(e.hasDetail, true);
+  assert.equal(e.rawOnly, false);
+  assert.equal(e.displayTrain, 'V758');
+  assert.equal(e.merged, true);
+});
+
+test('migrate repairs an old merged card already corrupted by 1.0.6', () => {
+  const s = new L.LbjStore();
+  s.entries = [{
+    id: 1, time: 1000, addr: 1234002, func: 3, det: true, merged: false,
+    hasShort: false, hasDetail: true, trainKey: '', trainNumber: 0,
+    sessTrainKey: '758', sessSpeed: '154', sessKm: '1945.4',
+    speed: '-', km: '-', pref: 'V', model: 'FXD3-J', modelCode: 248,
+    reg: '24800265', route: '成都枢纽', lonDeg: 104.2, latDeg: 30.7,
+    quality: 0, rawOnly: true,
+  }];
+  s.migrate();
+  const e = s.entries[0];
+  assert.equal(e.hasShort, true);
+  assert.equal(e.hasDetail, true);
+  assert.equal(e.trainKey, '758');
+  assert.equal(e.trainNumber, 758);
+  assert.equal(e.speed, '154');
+  assert.equal(e.km, '1945.4');
+  assert.equal(e.displayTrain, 'V758');
+  assert.equal(e.rawOnly, false);
+  assert.equal(e.merged, true);
+});
+
+test('a new-format detail-only card keeps the borrowed D846* star', () => {
+  const s = new L.LbjStore();
+  const detail = L.parseMsg(page(1234001, DETAIL, 3, 1000),
+    { sess: '000846' + '155' + ' ' + '19496', sessValid: true });
+  s.entries = [Object.assign({}, detail, { id: 1, hits: 1, raw: [detail] })];
+  s.migrate();
+  const e = s.entries[0];
+  assert.equal(e.hasShort, false);
+  assert.equal(e.hasDetail, true);
+  assert.equal(e.rawOnly, true);
+  assert.equal(e.displayTrain, 'D846*');
+});
+
+test('live short+detail merges keep the merged page kind (both halves)', () => {
+  const s = new L.LbjStore();
+  s.upsert(page(1234000, '000846' + '155' + ' ' + '19496', 3, 1000));
+  const ent = s.upsert(page(1234001, DETAIL, 3, 1500));
+  assert.equal(s.entries.length, 1);
+  assert.equal(ent.hasShort, true);
+  assert.equal(ent.hasDetail, true);
+  assert.equal(ent.merged, true);
+  assert.equal(ent.det, true);
+  assert.equal(ent.displayTrain, 'D846');
+
+  const s2 = new L.LbjStore();
+  s2.upsert(page(1234001, DETAIL, 3, 1000));
+  const ent2 = s2.upsert(page(1234000, '000846' + '155' + ' ' + '19496', 3, 1500));
+  assert.equal(s2.entries.length, 1);
+  assert.equal(ent2.hasShort, true);
+  assert.equal(ent2.hasDetail, true);
+  assert.equal(ent2.merged, true);
+  assert.equal(ent2.det, true);
+});
+
 test('prune drops empty old rows but keeps real ones', () => {
   const s = new L.LbjStore();
   s.entries = [
