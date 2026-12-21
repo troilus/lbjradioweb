@@ -1,9 +1,9 @@
 {
-  "version": "0.1.3",
-  "versionCode": 21,
+  "version": "0.1.4",
+  "versionCode": 22,
   "published": "2026-12-21",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.3.apk",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.4.apk",
   "notes": [
-    "更新成就系统"
+    "优化成就线路匹配，新增记录导出导入功能"
   ]
 }
