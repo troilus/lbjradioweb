@@ -177,6 +177,49 @@ test('a short page arriving after a detail-only card pairs with it', () => {
   assert.equal(short.rawOnly, false);
 });
 
+test('migrate restores trainNumber on old cards saved before 1.0.6', () => {
+  const s = new L.LbjStore();
+  /* Pre-1.0.6 shape: trainKey/trainNo only, no hasShort/quality/trainNumber. */
+  s.entries = [
+    { id: 1, time: 1000, trainKey: '758', trainNo: 'V758', det: false,
+      merged: false, speed: '153', km: '1945.1', pref: 'V' },
+    { id: 2, time: 2000, trainKey: '', trainNo: 'C-----', det: false,
+      merged: false, speed: '-', km: '-' },
+  ];
+  s.migrate();
+  assert.equal(s.entries[0].hasShort, true);
+  assert.equal(s.entries[0].trainNumber, 758);
+  assert.equal(s.entries[0].rawOnly, false);
+  assert.equal(s.entries[0].trainNo, 'V758');
+  assert.equal(s.entries[1].trainNumber, 0);
+  assert.equal(s.entries[1].rawOnly, true);
+});
+
+test('migrate repairs cards already migrated by the buggy 1.0.6 build', () => {
+  const s = new L.LbjStore();
+  /* 1.0.6 ran migrate() and wrote rawOnly:true with trainNumber missing. */
+  s.entries = [
+    { id: 1, time: 1000, trainKey: '57065', trainNo: '57065', det: false,
+      merged: false, hasShort: true, hasDetail: false, quality: 0, rawOnly: true,
+      speed: '41', km: '18.1' },
+  ];
+  s.migrate();
+  assert.equal(s.entries[0].trainNumber, 57065);
+  assert.equal(s.entries[0].rawOnly, false);
+});
+
+test('migrate keeps a letter prefix that only the old trainNo carried', () => {
+  const s = new L.LbjStore();
+  s.entries = [
+    { id: 1, time: 1000, trainKey: '507', trainNo: 'D507', det: false,
+      merged: false, hasShort: true, hasDetail: false, quality: 0, rawOnly: true },
+  ];
+  s.migrate();
+  assert.equal(s.entries[0].pref, 'D');
+  assert.equal(s.entries[0].trainNo, 'D507');
+  assert.equal(s.entries[0].rawOnly, false);
+});
+
 test('prune drops empty old rows but keeps real ones', () => {
   const s = new L.LbjStore();
   s.entries = [

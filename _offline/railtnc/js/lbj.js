@@ -639,6 +639,18 @@
           e.quality = (e.hasShort || e.hasDetail) ? (e.quality || 0) : 2;
           e.hits = e.hits || 1;
         }
+        /* 1.0.6 stored trainKey but not trainNumber, so every old card was
+         * flagged rawOnly and hidden by default.  Fill it from trainKey, and
+         * keep a letter prefix that the old trainNo carried (V758). */
+        if (e.trainNumber === undefined) {
+          const digits = e.trainKey ? digitsOf(String(e.trainKey)) : '';
+          e.trainNumber = digits ? (parseInt(digits, 10) || 0) : 0;
+        }
+        if (!e.pref && e.trainNo) {
+          const old = String(e.trainNo).replace(/^[^A-Za-z]+/, '');
+          const p = (/^[A-Za-z]+/.exec(old) || [''])[0];
+          if (p) e.pref = p.toUpperCase();
+        }
         e.rawOnly = e.quality === 2 || !(e.trainNumber > 0);
         e.trainNo = e.trainKey ? displayTrain(e.pref, e.trainKey) : '--';
         e.displayTrain = entryTrainNo(e);
