@@ -54,7 +54,7 @@ function tdcsEntry(over) {
 test('catalog and rail line catalog parse', () => {
   const cat = A.parseCatalog(CAT);
   assert.ok(cat);
-  assert.equal(cat.revision, 6);
+  assert.equal(cat.revision, 7);
   assert.equal(cat.achievements.length, 318);
   /* named-loco achievements are hidden for now (stashed in the App repo) */
   assert.equal(cat.namedLocos.length, 0);
@@ -78,7 +78,7 @@ test('LBJ short page unlocks basics, counts hits and stores witnesses', () => {
   assert.ok(n > 0);
   const st = eng.state();
   assert.equal(st.unlocks.lbj_first > 0, true);
-  assert.equal(st.unlocks.lbj_short_first > 0, true);
+  assert.equal(st.unlocks.lbj_speed_90 > 0, true);
   assert.equal(st.unlocks.lbj_up > 0, true);
   assert.equal(st.counters['count.lbj'], 1);
   assert.equal(st.counters['lbj.maxSpeed'], 120);
@@ -145,8 +145,8 @@ test('card model: LBJ dirty pages are ignored, valid halves merge once', () => {
   st = eng.state();
   assert.equal(st.counters['count.lbj'], 1);
   assert.equal(st.counters['lbj.short'], 1);
-  assert.equal(eng.hitCount('lbj_short_first'), 1);
   assert.equal(eng.hitCount('lbj_speed_120'), 1);
+  assert.equal(eng.hitCount('lbj_speed_140'), 0);
 
   /* a card with both valid halves (no raw pages -> merged fields) is full */
   const both = Object.assign({}, lbjShort({ id: 8 }), {
@@ -455,7 +455,7 @@ test('sample replay: user LBJ/TDCS fixtures follow the merged-card model', () =>
   const st = eng.state();
   const cat = A.parseCatalog(CAT);
   const unlocked = cat.achievements.filter((a) => st.unlocks[a.id] !== undefined).length;
-  assert.equal(unlocked, 60);
+  assert.equal(unlocked, 61);
   assert.equal(st.counters['count.lbj'], 27);
   assert.equal(st.counters['count.tdcs'], 56);
   assert.equal(st.counters['lbj.short'], 23);
@@ -467,8 +467,9 @@ test('sample replay: user LBJ/TDCS fixtures follow the merged-card model', () =>
   assert.equal(st.counters['tdcs.maxCars'], 90);
   assert.equal(st.counters['tdcs.maxKm'], 1945.18);
   assert.equal(st.counters['tdcs.kmNeg'], 6);
-  assert.equal(eng.hitCount('lbj_short_first'), 23);
-  assert.equal(eng.hitCount('lbj_detail_first'), 14);
+  assert.equal(eng.hitCount('lbj_speed_120'), 11);
+  assert.equal(eng.hitCount('lbj_speed_140'), 11);
+  assert.equal(eng.hitCount('tdcs_speed_140'), 32);
   assert.equal(eng.hitCount('tdcs_full_1'), 40);
   assert.equal(eng.hitCount('tdcs_km_neg'), 6);
   assert.equal(Object.keys(st.sets.models).length, 10);

@@ -89,6 +89,10 @@
   `hasShort/hasDetail` 显示合并/详情/短块，`mergeEntry()` 不再用最后一页覆盖页类型；
   每张卡的原始页列表随 `localStorage` 持久化（安卓 `rawPages/rawPageTimes` 口径，
   TDCS 原始帧字节也保留）。
+  1.1.7：成就列表按用户 H 列意见升 revision 7（仍 318 项）：删除「只言片语 / 见微知著 /
+  走南闯北 / 纵横千里 / 回文车次 / 车次数字全图鉴 / 数字收藏家」7 项；LBJ 与 TDCS 速度
+  成就统一为 `=0` 加 `≥90/120/140/160/200/250/300/350` 八档（规则与 repeat 都改 `>=`），
+  TDCS `≥80` 改为 `≥90`；样本回放解锁 61/318。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
