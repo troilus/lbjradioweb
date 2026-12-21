@@ -101,12 +101,99 @@ test('repdigit train number, sequential loco and km post patterns', () => {
   eng.onTdcs(c, c, true, true);
   assert.ok(eng.state().sets.kmSeq && eng.state().sets.kmSeq['123456']);
   assert.ok(eng.state().sets.trainSeq && eng.state().sets.trainSeq['1234']);
-  /* same page delivered again: pageAdded=false must not bump hits */
+  /* The same merged card delivered again never counts a second time, even
+   * when the page itself is new; a different card with the same pattern does. */
   const before = eng.hitCount('num_loco_repdigit');
+  assert.equal(before, 1);
   eng.onLbj(b, b, false, false);
-  assert.equal(eng.hitCount('num_loco_repdigit'), before);
   eng.onLbj(b, b, false, true);
+  assert.equal(eng.hitCount('num_loco_repdigit'), before);
+  const b2 = lbjDetail({ id: 9, reg: '24202222' });
+  eng.onLbj(b2, b2, true, true);
   assert.equal(eng.hitCount('num_loco_repdigit'), before + 1);
+});
+
+test('card model: LBJ dirty pages are ignored, valid halves merge once', () => {
+  const eng = makeEngine();
+  const t0 = TIME;
+  const dirty = { addr: 1234000, func: 3, bcd: '------    -----', time: t0, rssi: -100 };
+  const good = { addr: 1234000, func: 3, bcd: '012345120 12345', time: t0 + 1000, rssi: -80 };
+  const badDetail = {
+    addr: 1234001, func: 3, time: t0 + 1500, rssi: -100,
+    bcd: '?K24201893????????????????????????????????????????????????',
+  };
+  const ent = {
+    id: 7, addr: 1234000, func: 3, time: t0 + 1000, rssi: -80, hits: 3,
+    hasShort: true, hasDetail: true, trainKey: '012345', trainNumber: 12345,
+    speed: '120', km: '1234.5', dir: '上行', model: 'HXD3D', reg: '24201893',
+    route: '垃圾线路', pref: 'K', latDeg: 30.1, lonDeg: 104.2,
+    raw: [badDetail, good, dirty],
+  };
+  eng.onLbj(ent, good, true, true);
+  let st = eng.state();
+  assert.equal(st.counters['count.lbj'], 1);
+  assert.equal(st.counters['lbj.short'], 1);
+  assert.equal(st.counters['lbj.detail'], undefined);
+  assert.equal(st.counters['lbj.full'], undefined);
+  assert.equal(st.counters['lbj.maxSpeed'], 120);
+  assert.equal(st.counters['lbj.maxKm'], 1234.5);
+  assert.equal(st.sets.lbjModels, undefined);
+  assert.equal(st.sets.routes, undefined);
+  assert.equal(st.sets.lbjTrains['012345'], 1);
+  eng.onLbj(ent, good, false, false);
+  eng.onLbj(ent, good, false, true);
+  st = eng.state();
+  assert.equal(st.counters['count.lbj'], 1);
+  assert.equal(st.counters['lbj.short'], 1);
+  assert.equal(eng.hitCount('lbj_short_first'), 1);
+  assert.equal(eng.hitCount('lbj_speed_120'), 1);
+
+  /* a card with both valid halves (no raw pages -> merged fields) is full */
+  const both = Object.assign({}, lbjShort({ id: 8 }), {
+    hasDetail: true, model: 'HXD3D', modelCode: 242, reg: '24201893',
+    route: '京沪线', latDeg: 31.2, lonDeg: 121.4, pref: 'K', raw: [],
+  });
+  eng.onLbj(both, both, true, true);
+  st = eng.state();
+  assert.equal(st.counters['lbj.full'], 1);
+  assert.equal(st.sets.lbjModels.HXD3D, 1);
+  assert.equal(st.sets.routes['京沪线'], 1);
+});
+
+test('card model: TDCS merges frames once; negative km and unknown models stay out', () => {
+  const eng = makeEngine();
+  const ent = tdcsEntry({
+    id: 4, trainNo: 5110, weight: 1200, speed: 80, kmNeg: true, kmAbs: 1611391,
+    locoType: 250, station: 91, stationExt: 2, driver: 29985, driverExt: 83,
+  });
+  ent.firstTime = TIME;
+  eng.onTdcs(ent, ent, true, true);
+  let st = eng.state();
+  assert.equal(st.counters['count.tdcs'], 1);
+  assert.equal(st.counters['tdcs.maxKm'], undefined);
+  assert.equal(st.counters['tdcs.kmNeg'], 1);
+  assert.equal(st.sets.tdcsLocoTypes, undefined);
+  assert.equal(st.sets.models, undefined);
+  assert.equal(st.sets.tdcsStations['91/2'], 1);
+  assert.equal(st.sets.tdcsDrivers['29985/83'], 1);
+  assert.equal(eng.hitCount('tdcs_weight_1000'), 1);
+
+  /* a newer frame for the same train overwrites the card, not the totals */
+  ent.weight = 1500;
+  ent.speed = 120;
+  ent.kmNeg = false;
+  ent.kmAbs = 123456;
+  ent.hits = 2;
+  ent.time = TIME + 60000;
+  eng.onTdcs(ent, ent, false, true);
+  st = eng.state();
+  assert.equal(st.counters['count.tdcs'], 1);
+  assert.equal(st.counters['tdcs.maxWeight'], 1500);
+  assert.equal(st.counters['tdcs.maxSpeed'], 120);
+  assert.equal(st.counters['tdcs.maxKm'], 123.456);
+  assert.equal(eng.hitCount('tdcs_weight_1000'), 1);
+  assert.equal(eng.hitCount('tdcs_weight_3000'), 0);
+  assert.equal(st.unlocks.tdcs_speed_120 > 0, true);
 });
 
 test('named locomotive matching still works when a catalog defines namedLocos', () => {
@@ -298,4 +385,99 @@ test('backfill folds existing store entries once', () => {
   const before = eng.state().counters['count.all'];
   assert.equal(eng.backfill([lbjShort()], [tdcsEntry()]), 0);
   assert.equal(eng.state().counters['count.all'], before);
+});
+
+function sampleTs(s) {
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(s);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0;
+}
+
+function sampleTdcsFrame(d) {
+  const f = new Uint8Array(45);
+  f[0] = 0x0C; f[1] = 43; f[10] = 32; f[7] = 0x1F; f[8] = 0x8C; f[9] = 0x30;
+  const p = 11;
+  f[p] = (d.sig || 0) & 0x0F;
+  f[p + 1] = (d.sigType || 0) & 0x07;
+  f[p + 2] = (d.crew || 0) & 0x03;
+  const cls = String(d.cls || '    ').padEnd(4, ' ').slice(0, 4);
+  for (let i = 0; i < 4; i++) f[p + 3 + i] = cls.charCodeAt(i) || 0x20;
+  const no = d.trainNo || 0;
+  f[p + 7] = no & 0xFF; f[p + 8] = (no >> 8) & 0xFF; f[p + 9] = (no >> 16) & 0xFF;
+  f[p + 10] = d.locoCode || 0; f[p + 11] = d.locoExt || 0;
+  const ln = d.locoNo || 0;
+  f[p + 12] = ln & 0xFF; f[p + 13] = (ln >> 8) & 0xFF;
+  const km = d.kmAbs || 0;
+  f[p + 14] = km & 0xFF; f[p + 15] = (km >> 8) & 0xFF;
+  f[p + 16] = ((km >> 16) & 0x3F) | (d.kmNeg ? 0x80 : 0) | (d.kmInc ? 0x40 : 0);
+  const sp = d.speed || 0;
+  f[p + 17] = sp & 0xFF; f[p + 18] = (sp >> 8) & 0xFF; f[p + 19] = (sp >> 16) & 0xFF;
+  const w = d.weight || 0;
+  f[p + 20] = w & 0xFF; f[p + 21] = (w >> 8) & 0xFF;
+  const len = d.length10 || 0;
+  f[p + 22] = len & 0xFF; f[p + 23] = (len >> 8) & 0xFF;
+  f[p + 24] = (d.cars || 0) & 0xFF;
+  f[p + 25] = d.station || 0; f[p + 26] = d.stationExt || 0;
+  f[p + 27] = d.section || 0; f[p + 28] = d.route || 0;
+  const dr = d.driver || 0;
+  f[p + 29] = dr & 0xFF; f[p + 30] = (dr >> 8) & 0xFF; f[p + 31] = d.driverExt || 0;
+  const crc = RailTdcs.crc16(f, 43);
+  f[43] = (crc >> 8) & 0xFF; f[44] = crc & 0xFF;
+  return f;
+}
+
+test('sample replay: user LBJ/TDCS fixtures follow the merged-card model', () => {
+  const fixtures = path.join(__dirname, 'fixtures');
+  const LBJ = JSON.parse(fs.readFileSync(path.join(fixtures, 'lbj_samples.json'), 'utf8'));
+  const TDCS = JSON.parse(fs.readFileSync(path.join(fixtures, 'tdcs_samples.json'), 'utf8'));
+  const lbjStore = new globalThis.RailLbj.LbjStore();
+  const tdcsStore = new globalThis.RailTdcs.TdcsStore();
+  const eng = makeEngine();
+  const events = [];
+  LBJ.forEach((s) => events.push({ kind: 'lbj', t: sampleTs(s.time), s }));
+  TDCS.forEach((s) => events.push({ kind: 'tdcs', t: sampleTs(s.time), s }));
+  events.sort((a, b) => a.t - b.t);
+  for (const e of events) {
+    if (e.kind === 'lbj') {
+      const before = lbjStore.nextId;
+      const ent = lbjStore.upsert({
+        addr: e.s.addr, func: e.s.func, bcd: e.s.bcd, len: e.s.bcd.length,
+        err: 0, cor: 0, time: e.t, rssi: e.s.rssi, tMs: 0, wave: null,
+      });
+      if (ent) eng.onLbj(ent, lbjStore.lastPage, ent.id === before, lbjStore.lastPageAdded !== false);
+    } else {
+      const m = globalThis.RailTdcs.parse(sampleTdcsFrame(e.s));
+      m.time = e.t; m.rssi = e.s.rssi; m.tMs = 0; m.wave = null;
+      const before = tdcsStore.nextId;
+      const ent = tdcsStore.upsert(m);
+      eng.onTdcs(ent, m, ent.id === before, true);
+    }
+  }
+  const st = eng.state();
+  const cat = A.parseCatalog(CAT);
+  const unlocked = cat.achievements.filter((a) => st.unlocks[a.id] !== undefined).length;
+  assert.equal(unlocked, 60);
+  assert.equal(st.counters['count.lbj'], 27);
+  assert.equal(st.counters['count.tdcs'], 56);
+  assert.equal(st.counters['lbj.short'], 23);
+  assert.equal(st.counters['lbj.detail'], 14);
+  assert.equal(st.counters['lbj.full'], 10);
+  assert.equal(st.counters['tdcs.full'], 40);
+  assert.equal(st.counters['lbj.maxSpeed'], 157);
+  assert.equal(st.counters['tdcs.maxWeight'], 7000);
+  assert.equal(st.counters['tdcs.maxCars'], 90);
+  assert.equal(st.counters['tdcs.maxKm'], 1945.18);
+  assert.equal(st.counters['tdcs.kmNeg'], 6);
+  assert.equal(eng.hitCount('lbj_short_first'), 23);
+  assert.equal(eng.hitCount('lbj_detail_first'), 14);
+  assert.equal(eng.hitCount('tdcs_full_1'), 40);
+  assert.equal(eng.hitCount('tdcs_km_neg'), 6);
+  assert.equal(Object.keys(st.sets.models).length, 10);
+  assert.equal(Object.keys(st.sets.tdcsDrivers).length, 56);
+  assert.ok(st.sets.tdcsStations['214/2']);
+  assert.equal(st.unlocks.cross_day_1 > 0, true);
+  assert.equal(st.unlocks.lbj_rssi_strong, undefined);
+  /* a replay that seeds the same cards again must not change anything */
+  const before = JSON.stringify(st.counters);
+  eng.backfill(lbjStore.entries, tdcsStore.entries);
+  assert.equal(JSON.stringify(eng.state().counters), before);
 });

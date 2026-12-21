@@ -281,6 +281,7 @@
           const cls = clsOk(m.cls) ? m.cls : last.cls;
           Object.assign(last, m, {
             cls, id: last.id, time: now, hits: (last.hits || 1) + 1,
+            firstTime: last.firstTime || last.time || now,
           });
           this.version = (this.version || 0) + 1;
           this.pushRaw(m, last);
@@ -290,6 +291,7 @@
       const e = Object.assign({}, m);
       e.id = this.nextId++;
       e.time = now;
+      e.firstTime = now;
       e.hits = 1;
       this.entries.unshift(e);
       this.pushRaw(m, e);
@@ -333,6 +335,8 @@
           continue;
         }
         first.hits = (first.hits || 1) + (e.hits || 1);
+        const ft = e.firstTime || e.time || 0;
+        if (ft > 0 && (!(first.firstTime > 0) || ft < first.firstTime)) first.firstTime = ft;
         if (!clsOk(first.cls) && clsOk(e.cls)) first.cls = e.cls;
       }
       const removed = this.entries.length - keep.length;

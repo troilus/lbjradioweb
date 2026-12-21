@@ -1,11 +1,17 @@
 /* 网页版 TNC 成就引擎 — port of the Android app's AchievementEngine.kt.
  *
  * Same data as the Android app:
- *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 5, 331 items)
- *   - state:   { owner, name, counters, sets, hours, days, unlocks, hits,
- *                tallies, tallyFirst, witnesses, ... } (same JSON shape as
+ *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
+ *   - state:   { model: 2, owner, name, counters, sets, hours, days, unlocks,
+ *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
+ *
+ * Card model (model 2): one merged card counts once.  LBJ cards only use a
+ * valid short half (train/speed/km cells are digits or spaces, no '?') and a
+ * complete detail half (8-digit registration, known model, route, lat/lon);
+ * TDCS cards use every CRC-good frame and only test frames stay out of the
+ * normal stats.  Repeat hits are the number of cards matching the condition.
  *
  * The engine is storage-agnostic: the page passes localStorage, the tests
  * pass nothing and inspect state()/exportJson() directly.
@@ -260,7 +266,7 @@
 
   function emptyState() {
     return {
-      schema: 1, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 2, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -269,6 +275,7 @@
   function normState(raw) {
     const s = emptyState();
     if (!raw || typeof raw !== 'object') return s;
+    s.model = 2;
     s.owner = typeof raw.owner === 'string' ? raw.owner : '';
     s.name = typeof raw.name === 'string' ? raw.name.slice(0, 20) : '';
     s.updatedAt = Number(raw.updatedAt) || 0;
@@ -336,7 +343,7 @@
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 2, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -432,106 +439,256 @@
     return (typeof v === 'number' && isFinite(v)) ? v : null;
   }
 
-  function lbjRec(ent) {
-    const speed = lbjShownSpeed(ent);
-    const km = lbjShownKm(ent);
-    const lat = finiteOrNull(ent.latDeg);
-    const lon = finiteOrNull(ent.lonDeg);
-    const trainNumber = Number(ent.trainNumber) || (ent.trainKey ? (parseInt(ent.trainKey, 10) || 0) : 0);
-    const rec = {
-      kind: 'lbj', key: 'lbj:' + ent.id, id: ent.id,
-      timeMs: Number(ent.time) || 0, rssi: Number(ent.rssi) || 0,
-      displayTrain: lbjTrainOf(ent),
-      trainKey: ent.trainKey || '', trainPrefix: ent.pref || '', trainNumber,
-      direction: ent.dir || (ent.func === 1 ? '下行' : ent.func === 3 ? '上行' : '--'),
-      speed: speed == null ? '-' : String(speed),
-      km: km == null ? '-' : String(km),
-      routeName: ent.route || '',
-      model: ent.model && ent.model !== '--' ? ent.model : '--',
-      registration: ent.reg || '',
-      hasShort: !!ent.hasShort, hasDetail: !!ent.hasDetail, merged: !!ent.merged,
-      hits: Number(ent.hits) || 1,
-      rawPages: (ent.raw || []).map((p) => p && p.bcd).filter(Boolean),
-      quality: Number(ent.quality) || 0,
-      rawOnly: !!ent.rawOnly,
-      address: Number(ent.addr) || 0,
-      latitude: lat, longitude: lon,
-      sessTrainKey: ent.sessTrainKey || '',
-      trainType: lbjTypeOf(ent),
-    };
-    const okSpeed = rec.speed !== '-' && rec.speed !== '';
-    const okKm = rec.km !== '-' && rec.km !== '';
-    const q = rec.quality;
-    rec.isFullyDecoded = q === 0 && rec.hasShort && rec.hasDetail &&
-      rec.trainKey !== '' && rec.trainNumber > 0 && rec.registration !== '' &&
-      lat !== null && lon !== null && okSpeed && okKm;
-    return rec;
+  /* ------------------------- merged-card snapshots ------------------------- */
+
+  function cellsDigitsOrSpace(s) {
+    let digits = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s[i];
+      if (c >= '0' && c <= '9') digits++;
+      else if (c !== ' ') return false;
+    }
+    return digits > 0;
   }
 
-  function lbjPageRec(page) {
+  /* A valid short half: report address 1233999/1234000 (or a 65-character
+   * merged page), no '?', and the train/speed/km cells are digits or spaces
+   * with at least one digit each.  Dirty filler pages ("-----") fail here. */
+  function pageShortValid(p) {
+    const b = p && p.bcd;
+    if (typeof b !== 'string' || b.length < 15) return false;
+    if (!(p.addr === 1233999 || p.addr === 1234000 || b.length >= 65)) return false;
+    const sh = b.slice(0, 15);
+    if (sh.indexOf('?') >= 0) return false;
+    return cellsDigitsOrSpace(sh.slice(0, 6)) &&
+      cellsDigitsOrSpace(sh.slice(6, 9)) &&
+      cellsDigitsOrSpace(sh.slice(10, 15));
+  }
+
+  function shortFromBcd(b, p) {
+    const sh = b.slice(0, 15);
+    const digits = sh.slice(0, 6).replace(/ /g, '');
+    const sp = sh.slice(6, 9).replace(/ /g, '');
+    const kr = sh.slice(10, 15).replace(/ /g, '').padStart(5, '0');
+    const km = (kr.slice(0, 4) + '.' + kr.slice(4)).replace(/^0+(?=\d)/, '');
     return {
-      kind: 'lbj', key: 'page', id: 0,
-      timeMs: Number(page.time) || 0, rssi: Number(page.rssi) || 0,
-      displayTrain: lbjTrainOf(page),
-      trainKey: page.trainKey || '', trainPrefix: page.pref || '',
-      trainNumber: Number(page.trainNumber) || 0,
-      direction: page.dir || (page.func === 1 ? '下行' : page.func === 3 ? '上行' : '--'),
-      speed: page.speed == null ? '-' : String(page.speed),
-      km: page.km == null ? '-' : String(page.km),
-      routeName: page.route || '',
-      model: page.model && page.model !== '--' ? page.model : '--',
-      registration: page.reg || '',
-      hasShort: !!page.hasShort, hasDetail: !!page.hasDetail, merged: !!page.merged,
-      bcd: String(page.bcd || ''),
-      quality: Number(page.quality) || 0,
-      rawOnly: !!page.rawOnly,
-      address: Number(page.addr) || 0,
-      latitude: finiteOrNull(page.latDeg), longitude: finiteOrNull(page.lonDeg),
-      sessTrainKey: page.sessTrainKey || '',
-      isRawOnly: !!page.rawOnly,
-      trainType: '',
+      trainKey: digits,
+      trainNumber: parseInt(digits, 10) || 0,
+      speed: String(parseInt(sp, 10) || 0),
+      km,
+      dir: p.func === 1 ? '下行' : p.func === 3 ? '上行' : (p.dir || '--'),
+      addr: Number(p.addr) || 0,
+      rssi: Number(p.rssi) || 0,
+      time: Number(p.time) || 0,
     };
   }
 
-  function tdcsRec(ent) {
+  /* A complete detail half: report address 1234001/1234002 (or a 65-char
+   * merged page), no '?', 8-digit registration with a known model code, a
+   * route name and valid lat/lon. */
+  function pageDetailValid(p) {
+    const b = p && p.bcd;
+    if (typeof b !== 'string') return false;
+    if (!(p.addr === 1234001 || p.addr === 1234002 || b.length >= 65)) return false;
+    const d = b.length >= 65 ? b.slice(b.length - 50) : b;
+    if (d.length < 47) return false;
+    if (d.indexOf('?') >= 0) return false;
+    const reg = d.slice(4, 12);
+    if (!/^\d{8}$/.test(reg)) return false;
+    const mc = parseInt(reg.slice(0, 3), 10);
+    if (!modelsLib()[mc]) return false;
+    const lib = lbjLib();
+    if (!lib || !lib.decodeRoute(d)) return false;
+    const lon = lib.dmsToDeg(d.slice(30, 39), 3, 'E');
+    const lat = lib.dmsToDeg(d.slice(39, 47), 2, 'N');
+    return typeof lon === 'number' && isFinite(lon) &&
+      typeof lat === 'number' && isFinite(lat);
+  }
+
+  const PREF_NIB = {
+    '0': 0, '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7,
+    '8': 8, '9': 9, '*': 10, 'U': 11, ' ': 12, '-': 13, ')': 14, '(': 15,
+  };
+  function decodePrefOf(d) {
+    let p = '';
+    for (let i = 0; i < 2; i++) {
+      const a = PREF_NIB[d[i * 2]] || 0;
+      const b = PREF_NIB[d[i * 2 + 1]] || 0;
+      const v = (a << 4) | b;
+      if (v > 0x20 && v < 0x7F) p += String.fromCharCode(v);
+    }
+    return p;
+  }
+
+  function detailFromBcd(b, p) {
+    const d = b.length >= 65 ? b.slice(b.length - 50) : b;
+    const reg = d.slice(4, 12);
+    const mc = parseInt(reg.slice(0, 3), 10);
+    const lib = lbjLib();
+    return {
+      model: modelsLib()[mc] || '',
+      modelCode: mc,
+      reg,
+      route: lib ? lib.decodeRoute(d) : '',
+      lon: lib ? lib.dmsToDeg(d.slice(30, 39), 3, 'E') : null,
+      lat: lib ? lib.dmsToDeg(d.slice(39, 47), 2, 'N') : null,
+      pref: decodePrefOf(d),
+      addr: Number(p.addr) || 0,
+      rssi: Number(p.rssi) || 0,
+      time: Number(p.time) || 0,
+    };
+  }
+
+  /* Latest valid short half + latest valid detail half of a merged LBJ card.
+   * Restored cards lose their raw pages (packEntry drops raw), so fall back to
+   * the entry's already merged fields when raw is empty. */
+  function lbjSnapshot(ent) {
+    if (!ent) return null;
+    let short = null;
+    let detail = null;
+    let firstValid = 0;
+    const pages = Array.isArray(ent.raw) && ent.raw.length ? ent.raw.slice().reverse() : null;
+    if (pages) {
+      for (const p of pages) {
+        if (pageShortValid(p)) {
+          const s = shortFromBcd(p.bcd, p);
+          short = s;
+          if (s.time && (!firstValid || s.time < firstValid)) firstValid = s.time;
+        }
+        if (pageDetailValid(p)) {
+          const dd = detailFromBcd(p.bcd, p);
+          detail = dd;
+          if (dd.time && (!firstValid || dd.time < firstValid)) firstValid = dd.time;
+        }
+      }
+    } else {
+      if (ent.hasShort) {
+        const tk = String(ent.trainKey == null ? '' : ent.trainKey).replace(/[^0-9]/g, '');
+        const sp = String(ent.speed == null ? '' : ent.speed).trim();
+        const km = String(ent.km == null ? '' : ent.km).trim();
+        if (tk && /^\d+$/.test(sp) && /^\d+(\.\d+)?$/.test(km)) {
+          short = {
+            trainKey: tk, trainNumber: parseInt(tk, 10) || 0,
+            speed: String(parseInt(sp, 10) || 0), km,
+            dir: ent.dir || (ent.func === 1 ? '下行' : ent.func === 3 ? '上行' : '--'),
+            addr: Number(ent.addr) || 0, rssi: Number(ent.rssi) || 0, time: Number(ent.time) || 0,
+          };
+          if (short.time) firstValid = short.time;
+        }
+      }
+      if (ent.hasDetail) {
+        const reg = String(ent.reg || '');
+        const model = (ent.model && ent.model !== '--') ? String(ent.model)
+          : (modelsLib()[Number(ent.modelCode) || 0] || '');
+        const route = String(ent.route || '').trim();
+        const lat = finiteOrNull(ent.latDeg);
+        const lon = finiteOrNull(ent.lonDeg);
+        if (/^\d{8}$/.test(reg) && model && route && lat !== null && lon !== null) {
+          detail = {
+            model, modelCode: Number(ent.modelCode) || (parseInt(reg.slice(0, 3), 10) || 0),
+            reg, route, lat, lon, pref: String(ent.pref || ''),
+            addr: Number(ent.addr) || 0, rssi: Number(ent.rssi) || 0, time: Number(ent.time) || 0,
+          };
+          if (detail.time && (!firstValid || detail.time < firstValid)) firstValid = detail.time;
+        }
+      }
+    }
+    if (!short && !detail) return null;
+    const time = firstValid || Number(ent.time) || Date.now();
+    return {
+      kind: 'lbj', key: 'lbj:' + ent.id, id: ent.id, time,
+      short, detail, hasShort: !!short, hasDetail: !!detail, full: !!(short && detail),
+      hits: Number(ent.hits) || 1,
+      rssiMax: Math.max(short ? short.rssi : -999, detail ? detail.rssi : -999),
+      rssiMin: Math.min(short ? short.rssi : 999, detail ? detail.rssi : 999),
+    };
+  }
+
+  function tdcsSnapshot(ent) {
+    if (!ent) return null;
     const cls = clsTextOf(ent.cls);
     const trainClass = cls === '--' ? '' : cls;
-    const modelName = modelsLib()[ent.locoType] || null;
-    const locoType = (modelName || String(ent.locoType)) + ' (' + ent.locoType + ')';
+    const test = !!ent.test;
+    const modelName = modelsLib()[ent.locoType] || '';
     const sig = sigNameOf(ent.sig);
     const sigType = sigTypeNameOf(ent.sigType);
     const crew = crewNameOf(ent.crew);
+    const trainNo = Number(ent.trainNo) || 0;
+    const locoNo = Number(ent.locoNo) || 0;
+    const station = Number(ent.station) || 0;
+    const stationExt = Number(ent.stationExt) || 0;
     const kmValid = !!ent.kmValid;
     const kmAbs = Number(ent.kmAbs) || 0;
-    const rawLen = Array.isArray(ent.raw) ? ent.raw.length : (ent.raw && ent.raw.length ? ent.raw.length : 45);
-    const rec = {
+    const cars = Number(ent.cars) || 0;
+    const full = !test && trainClass !== '' && sig !== '未知' && sigType !== '未知' &&
+      kmValid && cars > 0 && locoNo > 0 && station > 0;
+    return {
       kind: 'tdcs', key: 'tdcs:' + ent.id, id: ent.id,
-      timeMs: Number(ent.time) || 0, rssi: Number(ent.rssi) || 0,
-      displayTrain: tdcsTrainOf(ent),
-      trainClass, trainNumber: Number(ent.trainNo) || 0,
-      locoType, locoNo: Number(ent.locoNo) || 0,
+      time: Number(ent.firstTime) || Number(ent.time) || Date.now(),
+      test, trainClass, trainNumber: trainNo,
+      displayTrain: dispTrain(trainClass, trainNo),
+      locoType: modelName, locoTypeCode: Number(ent.locoType) || 0, locoNo,
       speed: String(ent.speed == null ? '-' : ent.speed),
-      direction: '--',
-      weight: Number(ent.weight) || 0, length10: Number(ent.length10) || 0,
-      cars: Number(ent.cars) || 0,
-      station: Number(ent.station) || 0, stationExt: Number(ent.stationExt) || 0,
-      section: Number(ent.section) || 0, routeCode: Number(ent.route) || 0,
-      driver: ent.driver == null ? '--' : String(ent.driver),
-      driverExt: Number(ent.driverExt) || 0,
+      weight: Number(ent.weight) || 0, length10: Number(ent.length10) || 0, cars,
+      station, stationExt, section: Number(ent.section) || 0, routeCode: Number(ent.route) || 0,
+      driver: Number(ent.driver) || 0, driverExt: Number(ent.driverExt) || 0,
       kmValid, kmNeg: !!ent.kmNeg, kmInc: !!ent.kmInc, kmAbs,
-      kmPost: kmPostOf(ent),
-      sig, sigType, crew,
-      testFrame: !!ent.test,
-      hits: Number(ent.hits) || 1,
-      rawFrameLen: rawLen,
-      trainType: tdcsTypeOf(ent),
+      rssi: Number(ent.rssi) || 0, hits: Number(ent.hits) || 1,
+      sig: sig === '未知' ? '' : sig, sigType: sigType === '未知' ? '' : sigType, crew,
+      full, trainType: test ? '' : tdcsTypeOf(ent),
     };
-    const okSpeed = rec.speed !== '-' && rec.speed !== '';
-    rec.isFullyDecoded = rawLen >= 45 && rec.trainNumber > 0 && !rec.testFrame &&
-      rec.kmValid && rec.station > 0 && rec.locoNo > 0 && rec.cars > 0 &&
-      rec.trainClass !== '' && sig !== '--' && sig !== '未知' &&
-      sigType !== '--' && sigType !== '未知' && crew !== '--' && okSpeed;
-    return rec;
+  }
+
+  function lbjRecFromSnap(snap, ent) {
+    const s = snap.short;
+    const d = snap.detail;
+    const pref = d ? d.pref : '';
+    const trainKey = s ? s.trainKey : '';
+    const trainNumber = s ? s.trainNumber : 0;
+    const lat = d ? finiteOrNull(d.lat) : null;
+    const lon = d ? finiteOrNull(d.lon) : null;
+    return {
+      kind: 'lbj', key: snap.key, id: snap.id, timeMs: snap.time,
+      rssi: s ? s.rssi : (d ? d.rssi : 0),
+      displayTrain: trainKey ? dispTrain(pref, trainKey) : '--',
+      trainKey, trainPrefix: pref, trainNumber,
+      direction: s ? s.dir : '--',
+      speed: s ? s.speed : '-', km: s ? s.km : '-',
+      routeName: d ? d.route : '', model: d ? d.model : '--',
+      registration: d ? d.reg : '',
+      hasShort: !!s, hasDetail: !!d, merged: false, hits: snap.hits,
+      address: (s ? s.addr : (d ? d.addr : 0)),
+      latitude: lat, longitude: lon,
+      sessTrainKey: (ent && ent.sessTrainKey) || '',
+      trainType: (pref && trainNumber > 0) ? lbjTypeOf({ pref, trainKey }) : '',
+    };
+  }
+
+  function tdcsRecFromSnap(snap) {
+    return {
+      kind: 'tdcs', key: snap.key, id: snap.id, timeMs: snap.time, rssi: snap.rssi,
+      displayTrain: snap.displayTrain, trainClass: snap.trainClass, trainNumber: snap.trainNumber,
+      locoType: snap.locoType ? snap.locoType + ' (' + snap.locoTypeCode + ')' : '--',
+      locoNo: snap.locoNo, speed: snap.speed, direction: '--',
+      weight: snap.weight, length10: snap.length10, cars: snap.cars,
+      station: snap.station, stationExt: snap.stationExt,
+      section: snap.section, routeCode: snap.routeCode,
+      driver: snap.driver ? String(snap.driver) : '--', driverExt: snap.driverExt,
+      kmValid: snap.kmValid, kmNeg: snap.kmNeg, kmInc: snap.kmInc, kmAbs: snap.kmAbs,
+      kmPost: kmPostOf({ kmValid: snap.kmValid, kmNeg: snap.kmNeg, kmInc: snap.kmInc, kmAbs: snap.kmAbs }),
+      sig: snap.sig || '--', sigType: snap.sigType || '--', crew: snap.crew,
+      testFrame: snap.test, hits: snap.hits, trainType: snap.trainType,
+    };
+  }
+
+  function lbjRec(ent) {
+    const snap = lbjSnapshot(ent);
+    return snap ? lbjRecFromSnap(snap, ent) : null;
+  }
+
+  function tdcsRec(ent) {
+    const snap = tdcsSnapshot(ent);
+    return snap ? tdcsRecFromSnap(snap) : null;
   }
 
   /* ------------------------------- engine --------------------------------- */
@@ -554,12 +711,26 @@
     else if (storage) {
       try {
         const raw = storage.getItem(key);
-        if (raw) st = normState(JSON.parse(raw));
+        if (raw) {
+          const obj = JSON.parse(raw);
+          const oldModel = !obj || Number(obj.model) !== 2;
+          st = normState(obj);
+          /* One-time upgrade from the old per-page/per-frame stats: keep the
+           * profile, drop the counters and let backfill rebuild them from the
+           * merged cards. */
+          if (oldModel) {
+            const owner = st.owner;
+            const name = st.name;
+            st = emptyState();
+            st.owner = owner;
+            st.name = name;
+          }
+        }
       } catch (e) { /* corrupt: start fresh */ }
     }
     if (!st.owner) st.owner = uuid();
 
-    const completeSeen = {};
+    const cardStates = {};
     const trainResolved = {};
     let timetableBackfilling = false;
     let currentAt = 0;
@@ -706,7 +877,7 @@
         const v = parseFloat(raw);
         const d = raw.replace(/[^0-9]/g, '');
         if (isFinite(v) && d.length >= 3) { kmDigits = d; kmValue = v; }
-      } else if (rec.kmValid) {
+      } else if (rec.kmValid && !rec.kmNeg) {
         kmDigits = Math.floor(rec.kmAbs / 1000) + String(rec.kmAbs % 1000).padStart(3, '0');
         kmValue = rec.kmAbs / 1000;
       }
@@ -746,21 +917,24 @@
 
     /* ---------------------------- train types ----------------------------- */
 
-    function checkTrainType(rec) {
-      if (rec.kind !== 'tdcs' && !rec.trainPrefix && !rec.hasDetail) return;
-      const tt = rec.trainType || '';
+    function classifyTrainType(tt, cSet, ct) {
       if (!tt) return;
-      setsAdd('trainTypes', tt);
-      tally('trainTypes', tt, currentAt);
+      cSet('trainTypes', tt);
+      ct('trainTypes', tt);
       if (tt.indexOf('班列') >= 0) {
-        setsAdd('trainTypesB', tt);
-        setsAdd('trainTypesFreight', tt);
+        cSet('trainTypesB', tt);
+        cSet('trainTypesFreight', tt);
+        ct('trainTypesB', tt);
+        ct('trainTypesFreight', tt);
       } else if (/货物|重载|煤炭|石油|冷藏|超限|直达|自备车|抢险|回送/.test(tt)) {
-        setsAdd('trainTypesFreight', tt);
+        cSet('trainTypesFreight', tt);
+        ct('trainTypesFreight', tt);
       } else if (/旅客|普快|普客|普慢|通勤|旅游|市郊/.test(tt)) {
-        setsAdd('trainTypesPassenger', tt);
+        cSet('trainTypesPassenger', tt);
+        ct('trainTypesPassenger', tt);
       } else if (/检测|确认|试运转|快运/.test(tt)) {
-        setsAdd('trainTypesSpecial', tt);
+        cSet('trainTypesSpecial', tt);
+        ct('trainTypesSpecial', tt);
       }
     }
 
@@ -799,166 +973,332 @@
 
     /* ------------------------------ stats --------------------------------- */
 
-    function applyLbj(rec, inc, isNew, becameComplete, day) {
-      if (isNew) {
-        add('count.lbj', 1);
-        setsAdd('lbjDays', day);
-        if (rec.direction === '上行') { add('lbj.up', 1); setsAdd('lbjDirDays', day + '|up'); }
-        else if (rec.direction === '下行') { add('lbj.down', 1); setsAdd('lbjDirDays', day + '|down'); }
-        if (String(rec.speed).trim() !== '' && parseInt(rec.speed, 10) === 0) add('lbj.zeroSpeed', 1);
+    function cardState(snap) {
+      let cs = cardStates[snap.key];
+      if (!cs) {
+        cs = cardStates[snap.key] = {
+          snap: null, counted: false, short: false, detail: false, full: false,
+          up: false, down: false, zeroSpeed: false, weak: false,
+          kmNeg: false, kmUp: false, kmDown: false, test: false,
+          timeDone: false, tallies: {}, hits: {},
+        };
       }
-      if (inc) {
-        if (inc.hasShort) add('lbj.short', 1);
-        if (inc.hasDetail) add('lbj.detail', 1);
-        if ((inc.bcd || '').length >= 65) {
-          add('lbj.merged', 1);
-          if ((inc.bcd || '').indexOf('?') < 0) add('lbj.cleanMerged', 1);
+      return cs;
+    }
+
+    function addNumFacts(nums, trainNo, locoNo, kmDigits, kmValue) {
+      if (trainNo > 0) {
+        const s = String(trainNo);
+        if (isRepdigit(s)) nums['page.trainRepdigit'] = 1;
+        if (isSequential(s)) nums['page.trainSeq'] = 1;
+        if (isPalindrome(s)) nums['page.trainPalindrome'] = 1;
+        if (s.length >= 3 && trainNo % 100 === 0) nums['page.trainRound'] = 1;
+        if (s.length >= 4 && trainNo % 1000 === 0) nums['page.trainRound1000'] = 1;
+      }
+      if (locoNo > 0) {
+        const s = String(locoNo);
+        if (isRepdigit(s)) nums['page.locoRepdigit'] = 1;
+        if (isSequential(s)) nums['page.locoSeq'] = 1;
+        if (isPalindrome(s)) nums['page.locoPalindrome'] = 1;
+        if (isAbab(s)) nums['page.locoAbab'] = 1;
+        if (isAabb(s)) nums['page.locoAabb'] = 1;
+        if (s.length >= 3 && locoNo % 100 === 0) nums['page.locoRound'] = 1;
+        if (s.length >= 4 && locoNo % 1000 === 0) nums['page.locoRound1000'] = 1;
+      }
+      if (kmDigits != null && kmValue != null) {
+        if (isRepdigit(kmDigits)) nums['page.kmRepdigit'] = 1;
+        if (isSequential(kmDigits)) nums['page.kmSeq'] = 1;
+        if (isPalindrome(kmDigits)) nums['page.kmPalindrome'] = 1;
+        if (Math.abs(kmValue - Math.round(kmValue)) < 1e-6) {
+          const k = Math.round(kmValue);
+          nums['page.kmWhole'] = 1;
+          if (k >= 100 && k % 100 === 0) nums['page.kmRound100'] = 1;
+          if (k >= 1000 && k % 1000 === 0) nums['page.kmRound1000'] = 1;
         }
-        if (inc.quality === 1) add('lbj.lowq', 1);
-        if (inc.isRawOnly || inc.rawOnly) add('lbj.raw', 1);
-        if (inc.hasDetail && !inc.hasShort && inc.sessTrainKey) add('lbj.borrowed', 1);
-        if (inc.address && (inc.address < 1233999 || inc.address > 1234002)) add('lbj.unknownAddr', 1);
-        const rssi = Number(inc.rssi) || 0;
-        maxCounter('lbj.maxRssi', rssi);
-        minCounter('lbj.minRssi', rssi);
-        if (rssi <= -90 && inc.quality === 0 && inc.hasShort) add('lbj.weakSignal', 1);
-      } else {
-        if (rec.rawOnly) add('lbj.raw', 1);
-        if (rec.quality === 1) add('lbj.lowq', 1);
-        if (rec.hasDetail && !rec.hasShort && rec.sessTrainKey) add('lbj.borrowed', 1);
-        if (rec.address && (rec.address < 1233999 || rec.address > 1234002)) add('lbj.unknownAddr', 1);
-        const rssi = Number(rec.rssi) || 0;
-        maxCounter('lbj.maxRssi', rssi);
-        minCounter('lbj.minRssi', rssi);
-        if (rssi <= -90 && rec.quality === 0 && rec.hasShort) add('lbj.weakSignal', 1);
-      }
-      if (becameComplete) add('lbj.full', 1);
-      const sp = parseInt(rec.speed, 10);
-      if (isFinite(sp) && String(rec.speed).trim() !== '-') maxCounter('lbj.maxSpeed', sp);
-      const kmv = parseFloat(rec.km);
-      if (isFinite(kmv) && String(rec.km).trim() !== '-') maxCounter('lbj.maxKm', kmv);
-      maxCounter('lbj.maxHits', rec.hits || 1);
-      maxCounter('lbj.maxPages', (rec.rawPages || []).length);
-      if (rec.registration) { setsAdd('lbjRegs', rec.registration); tally('lbjRegs', rec.registration, currentAt); }
-      if (rec.model && rec.model !== '--') {
-        setsAdd('lbjModels', rec.model);
-        addModel(rec.model);
-        const m = rec.model.toUpperCase();
-        if (m.indexOf('SS') === 0) setsAdd('lbjSeriesSS', rec.model);
-        else if (m.indexOf('DF') === 0) setsAdd('lbjSeriesDF', rec.model);
-        else if (m.indexOf('HX') === 0) setsAdd('lbjSeriesHX', rec.model);
-        else if (m.indexOf('FX') === 0 || m.indexOf('CR') === 0 || m.indexOf('CJ') === 0) setsAdd('lbjSeriesFX', rec.model);
-        const locoNo = regLocoNo(rec);
-        if (locoNo > 0) {
-          setsAdd('lbjLocoNos', String(locoNo));
-          if (setsAdd('locoKeys', rec.model.toUpperCase() + '-' + locoNo)) {
-            namedDirty = true;
-            const hit = namedMatch(rec.model, locoNo);
-            if (hit) tally('namedLocos', hit.key, currentAt);
-          }
-        }
-      }
-      if (rec.routeName) {
-        setsAdd('lbjRoutes', rec.routeName);
-        addRouteName(rec.routeName, currentAt, true);
-      }
-      if (rec.trainPrefix) { setsAdd('lbjPrefixes', rec.trainPrefix); tally('lbjPrefixes', rec.trainPrefix, currentAt); }
-      if (rec.trainKey) { setsAdd('lbjTrains', rec.trainKey); tally('lbjTrains', rec.trainKey, currentAt); }
-      if (rec.trainNumber > 0) {
-        setsAdd('lbjTrainNums', String(rec.trainNumber));
-        setsAdd('allTrains', rec.displayTrain.replace(/\*$/, ''));
-      }
-      if (rec.address) { setsAdd('lbjAddrs', String(rec.address)); tally('lbjAddrs', String(rec.address), currentAt); }
-      if (rec.latitude !== null && rec.longitude !== null) {
-        maxCounter('geo.latMax', rec.latitude);
-        minCounter('geo.latMin', rec.latitude);
-        maxCounter('geo.lonMax', rec.longitude);
-        minCounter('geo.lonMin', rec.longitude);
-        const cell = Math.floor(rec.latitude) + '_' + Math.floor(rec.longitude);
-        setsAdd('lbjCells', cell);
-        tally('lbjCells', cell, currentAt);
       }
     }
 
-    function applyTdcs(rec, inc, isNew, becameComplete, day) {
-      add('tdcs.frames', 1);
-      const isTest = !!((inc || rec).testFrame);
-      if (isTest) add('tdcs.test', 1);
-      if (isTest) return;
-      if (isNew) {
-        add('count.tdcs', 1);
-        setsAdd('tdcsDays', day);
-        if (rec.direction === '上行') { add('tdcs.up', 1); setsAdd('tdcsDirDays', day + '|up'); }
-        else if (rec.direction === '下行') { add('tdcs.down', 1); setsAdd('tdcsDirDays', day + '|down'); }
-        if (parseInt(rec.speed, 10) === 0) add('tdcs.zeroSpeed', 1);
-      }
-      if (becameComplete) add('tdcs.full', 1);
-      const rssi = Number((inc || rec).rssi) || 0;
-      maxCounter('tdcs.maxRssi', rssi);
-      minCounter('tdcs.minRssi', rssi);
-      if (inc && inc.kmValid) {
-        if (inc.kmNeg) add('tdcs.kmNeg', 1);
-        if (inc.kmInc) add('tdcs.kmUp', 1); else add('tdcs.kmDown', 1);
-      }
-      const sp = parseInt(rec.speed, 10);
-      if (isFinite(sp)) maxCounter('tdcs.maxSpeed', sp);
-      maxCounter('tdcs.maxWeight', rec.weight || 0);
-      maxCounter('tdcs.maxCars', rec.cars || 0);
-      maxCounter('tdcs.maxLength', (rec.length10 || 0) / 10);
-      if (rec.kmValid) maxCounter('tdcs.maxKm', (rec.kmAbs || 0) / 1000);
-      maxCounter('tdcs.maxHits', rec.hits || 1);
-      if (rec.trainClass) { setsAdd('tdcsClasses', rec.trainClass); tally('tdcsClasses', rec.trainClass, currentAt); }
-      if (rec.locoType && rec.locoType !== '--') {
-        setsAdd('tdcsLocoTypes', rec.locoType);
-        tally('tdcsLocoTypes', rec.locoType, currentAt);
-        const model = String(rec.locoType).split(' (')[0].trim();
-        if (model && model !== '--' && !HEX_FALLBACK.test(model)) addModel(model);
-        if (model && model !== '--' && rec.locoNo > 0) {
-          if (setsAdd('locoKeys', model.toUpperCase() + '-' + rec.locoNo)) {
-            namedDirty = true;
-            const hit = namedMatch(model, rec.locoNo);
-            if (hit) tally('namedLocos', hit.key, currentAt);
-          }
-        }
-      }
-      if (rec.locoNo > 0) { setsAdd('tdcsLocoNos', String(rec.locoNo)); tally('tdcsLocoNos', String(rec.locoNo), currentAt); }
-      if (rec.station > 0) { setsAdd('tdcsStations', String(rec.station)); tally('tdcsStations', String(rec.station), currentAt); }
-      if (rec.section > 0) { setsAdd('tdcsSections', String(rec.section)); tally('tdcsSections', String(rec.section), currentAt); }
-      if (rec.routeCode > 0) { setsAdd('tdcsRoutes', String(rec.routeCode)); tally('tdcsRoutes', String(rec.routeCode), currentAt); }
-      if (rec.driver && rec.driver !== '0' && rec.driver !== '--') {
-        setsAdd('tdcsDrivers', rec.driver); tally('tdcsDrivers', rec.driver, currentAt);
-      }
-      if (rec.sig && rec.sig !== '--' && rec.sig !== '未知') { setsAdd('tdcsSigs', rec.sig); tally('tdcsSigs', rec.sig, currentAt); }
-      if (rec.sigType && rec.sigType !== '--' && rec.sigType !== '未知') { setsAdd('tdcsSigTypes', rec.sigType); tally('tdcsSigTypes', rec.sigType, currentAt); }
-      if (rec.crew && rec.crew !== '--') { setsAdd('tdcsCrews', rec.crew); tally('tdcsCrews', rec.crew, currentAt); }
-      if (rec.trainNumber > 0) {
-        setsAdd('tdcsTrainNums', String(rec.trainNumber));
-        setsAdd('allTrains', rec.displayTrain);
-      }
-    }
-
-    function applyEvent(rec, inc, isNew, becameComplete) {
-      const t = inc ? inc.timeMs : rec.timeMs;
-      currentAt = t || Date.now();
-      const d = new Date(currentAt);
+    function addTimeFacts(nums, ms) {
+      const d = new Date(ms);
       const hour = d.getHours();
       const dow = d.getDay();
-      const day = dayKey(currentAt);
-      if (isNew) {
-        add('count.all', 1);
+      if (hour >= 0 && hour <= 4) nums['page.night'] = 1;
+      if (hour === 5 || hour === 6) nums['page.dawn'] = 1;
+      if (hour === 18 || hour === 19) nums['page.dusk'] = 1;
+      if (dow === 0 || dow === 6) nums['page.weekend'] = 1;
+    }
+
+    function lbjCardFacts(snap) {
+      const s = snap.short;
+      const d = snap.detail;
+      const nums = { 'page.lbj': 1 };
+      const sets = {};
+      if (s) {
+        nums['page.lbj.short'] = 1;
+        const sp = parseInt(s.speed, 10);
+        if (isFinite(sp)) {
+          nums['page.lbj.speed'] = sp;
+          if (sp === 0) nums['page.lbj.zeroSpeed'] = 1;
+        }
+        const kmv = parseFloat(s.km);
+        if (isFinite(kmv)) nums['page.lbj.km'] = kmv;
+        if (s.dir === '上行') nums['page.lbj.up'] = 1;
+        else if (s.dir === '下行') nums['page.lbj.down'] = 1;
+      }
+      if (d) nums['page.lbj.detail'] = 1;
+      let locoNo = 0;
+      if (d && /^\d{8}$/.test(d.reg || '')) {
+        locoNo = parseInt(d.reg.slice(3), 10) || 0;
+        if (locoNo > 0) {
+          const hit = namedMatch(d.model, locoNo);
+          if (hit) sets.pageNamed = [hit.key];
+        }
+      }
+      let kmDigits = null;
+      let kmValue = null;
+      if (s) {
+        const raw = String(s.km == null ? '' : s.km).trim();
+        const v = parseFloat(raw);
+        const dg = raw.replace(/[^0-9]/g, '');
+        if (isFinite(v) && dg.length >= 3) { kmDigits = dg; kmValue = v; }
+      }
+      addNumFacts(nums, s ? s.trainNumber : 0, locoNo, kmDigits, kmValue);
+      addTimeFacts(nums, snap.time);
+      return { nums, sets, rssiMin: snap.rssiMin, rssiMax: snap.rssiMax };
+    }
+
+    function tdcsCardFacts(snap) {
+      const nums = { 'page.tdcs': 1, 'page.tdcs.rssi': snap.rssi };
+      const sets = {};
+      if (snap.test) {
+        nums['page.tdcs.test'] = 1;
+      } else {
+        if (snap.full) nums['page.tdcs.full'] = 1;
+        const sp = parseInt(snap.speed, 10);
+        if (isFinite(sp) && snap.speed !== '-') {
+          nums['page.tdcs.speed'] = sp;
+          if (sp === 0) nums['page.tdcs.zeroSpeed'] = 1;
+        }
+        nums['page.tdcs.weight'] = snap.weight;
+        nums['page.tdcs.cars'] = snap.cars;
+        nums['page.tdcs.length'] = snap.length10 / 10;
+        if (snap.kmValid) {
+          if (snap.kmNeg) nums['page.tdcs.kmNeg'] = 1;
+          if (snap.kmInc) nums['page.tdcs.kmUp'] = 1;
+          else nums['page.tdcs.kmDown'] = 1;
+          if (!snap.kmNeg) nums['page.tdcs.km'] = snap.kmAbs / 1000;
+        }
+        let kmDigits = null;
+        let kmValue = null;
+        if (snap.kmValid && !snap.kmNeg) {
+          kmDigits = Math.floor(snap.kmAbs / 1000) + String(snap.kmAbs % 1000).padStart(3, '0');
+          kmValue = snap.kmAbs / 1000;
+        }
+        addNumFacts(nums, snap.trainNumber, snap.locoNo, kmDigits, kmValue);
+        if (snap.locoType && snap.locoNo > 0) {
+          const hit = namedMatch(snap.locoType, snap.locoNo);
+          if (hit) sets.pageNamed = [hit.key];
+        }
+      }
+      addTimeFacts(nums, snap.time);
+      return { nums, sets };
+    }
+
+    /* Apply one merged card snapshot.  dry=true marks every property/tally/hit
+     * on the card state without touching the persisted stats (used to seed
+     * restored cards after a reload, so later merges only add what is new). */
+    function applyCard(snap, rec, summary, dry) {
+      const cs = cardState(snap);
+      const at = snap.time || Date.now();
+      currentAt = at;
+      const d = new Date(at);
+      const hour = d.getHours();
+      const dow = d.getDay();
+      const day = dayKey(at);
+      const doAdd = (k, n) => { if (!dry) add(k, n == null ? 1 : n); };
+      const doMax = (k, v) => { if (!dry) maxCounter(k, v); };
+      const doMin = (k, v) => { if (!dry) minCounter(k, v); };
+      const cSet = (k, v) => { if (!dry && v !== '' && v != null) setsAdd(k, v); };
+      const ct = (kind, item) => {
+        if (item === '' || item == null) return;
+        const t = cs.tallies[kind] || (cs.tallies[kind] = {});
+        if (t[item]) return;
+        t[item] = 1;
+        if (!dry) tally(kind, item, at);
+      };
+      const mark = (flag, fn) => {
+        if (cs[flag]) return;
+        cs[flag] = true;
+        if (!dry && fn) fn();
+      };
+      const stampTime = (daySet) => {
+        if (cs.timeDone) return;
+        cs.timeDone = true;
+        if (dry) return;
         st.days[day] = (st.days[day] || 0) + 1;
         st.hours = (st.hours | (1 << hour)) >>> 0;
         if (hour >= 0 && hour <= 4) add('time.night', 1);
         if (hour === 5 || hour === 6) add('time.dawn', 1);
         if (hour === 18 || hour === 19) add('time.dusk', 1);
         if (dow === 0 || dow === 6) add('time.weekend', 1);
-        if (!(st.counters['time.firstAt'] > 0)) st.counters['time.firstAt'] = currentAt;
+        if (!(st.counters['time.firstAt'] > 0)) st.counters['time.firstAt'] = at;
+        setsAdd(daySet, day);
+      };
+      cs.snap = snap;
+
+      if (snap.kind === 'lbj') {
+        const s = snap.short;
+        const dd = snap.detail;
+        mark('counted', () => { doAdd('count.all'); doAdd('count.lbj'); });
+        stampTime('lbjDays');
+        if (s) {
+          mark('short', () => doAdd('lbj.short'));
+          if (s.dir === '上行') mark('up', () => { doAdd('lbj.up'); cSet('lbjDirDays', day + '|up'); });
+          else if (s.dir === '下行') mark('down', () => { doAdd('lbj.down'); cSet('lbjDirDays', day + '|down'); });
+          const sp = parseInt(s.speed, 10);
+          if (isFinite(sp) && sp === 0) mark('zeroSpeed', () => doAdd('lbj.zeroSpeed'));
+          if (isFinite(sp)) doMax('lbj.maxSpeed', sp);
+          const kmv = parseFloat(s.km);
+          if (isFinite(kmv)) doMax('lbj.maxKm', kmv);
+          cSet('lbjTrains', s.trainKey);
+          ct('lbjTrains', s.trainKey);
+          if (s.trainNumber > 0) {
+            cSet('lbjTrainNums', String(s.trainNumber));
+            cSet('allTrains', dispTrain(dd ? dd.pref : '', s.trainKey));
+          }
+          if (s.addr) { cSet('lbjAddrs', String(s.addr)); ct('lbjAddrs', String(s.addr)); }
+        }
+        if (dd) {
+          mark('detail', () => doAdd('lbj.detail'));
+          cSet('lbjModels', dd.model);
+          cSet('models', dd.model);
+          ct('models', dd.model);
+          const m = String(dd.model || '').toUpperCase();
+          if (m.indexOf('SS') === 0) cSet('lbjSeriesSS', dd.model);
+          else if (m.indexOf('DF') === 0) cSet('lbjSeriesDF', dd.model);
+          else if (m.indexOf('HX') === 0) cSet('lbjSeriesHX', dd.model);
+          else if (m.indexOf('FX') === 0 || m.indexOf('CR') === 0 || m.indexOf('CJ') === 0) cSet('lbjSeriesFX', dd.model);
+          if (dd.pref) { cSet('lbjPrefixes', dd.pref); ct('lbjPrefixes', dd.pref); }
+          if (dd.reg) { cSet('lbjRegs', dd.reg); ct('lbjRegs', dd.reg); }
+          if (dd.route) {
+            cSet('lbjRoutes', dd.route);
+            cSet('routes', dd.route);
+            ct('routes', dd.route);
+            if (rail) {
+              rail.match(dd.route).forEach((line) => {
+                cSet('railLines', line.no);
+                ct('railLines', line.no);
+                cSet('railGroups', line.group);
+                if (line.group === 'trunk') { cSet('railTrunk', line.no); ct('railTrunk', line.no); }
+                else if (line.group === 'hsr') { cSet('railHsr', line.no); ct('railHsr', line.no); }
+                else { cSet('railLocal', line.no); ct('railLocal', line.no); }
+              });
+            }
+          }
+          if (dd.lat != null && dd.lon != null) {
+            doMax('geo.latMax', dd.lat);
+            doMin('geo.latMin', dd.lat);
+            doMax('geo.lonMax', dd.lon);
+            doMin('geo.lonMin', dd.lon);
+            const cell = Math.floor(dd.lat) + '_' + Math.floor(dd.lon);
+            cSet('lbjCells', cell);
+            ct('lbjCells', cell);
+          }
+          if (/^\d{8}$/.test(dd.reg || '')) {
+            const locoNo = parseInt(dd.reg.slice(3), 10) || 0;
+            if (locoNo > 0) {
+              cSet('lbjLocoNos', String(locoNo));
+              if (!dry && setsAdd('locoKeys', String(dd.model).toUpperCase() + '-' + locoNo)) {
+                namedDirty = true;
+                const hit = namedMatch(dd.model, locoNo);
+                if (hit) tally('namedLocos', hit.key, at);
+              }
+            }
+          }
+          if (dd.addr) { cSet('lbjAddrs', String(dd.addr)); ct('lbjAddrs', String(dd.addr)); }
+        }
+        if (s && dd) mark('full', () => doAdd('lbj.full'));
+        if (snap.rssiMin <= -120) mark('weak', () => doAdd('lbj.weakSignal'));
+        doMax('lbj.maxRssi', snap.rssiMax);
+        doMin('lbj.minRssi', snap.rssiMin);
+        doMax('lbj.maxHits', snap.hits);
+        if (!dry) checkSpecialNumbers(rec);
+        classifyTrainType(rec && rec.trainType, cSet, ct);
+      } else {
+        if (snap.test) {
+          mark('test', () => doAdd('tdcs.test'));
+        } else {
+          mark('counted', () => { doAdd('count.all'); doAdd('count.tdcs'); });
+          stampTime('tdcsDays');
+          if (snap.full) mark('full', () => doAdd('tdcs.full'));
+          const sp = parseInt(snap.speed, 10);
+          if (isFinite(sp) && snap.speed !== '-') doMax('tdcs.maxSpeed', sp);
+          doMax('tdcs.maxWeight', snap.weight);
+          doMax('tdcs.maxCars', snap.cars);
+          doMax('tdcs.maxLength', snap.length10 / 10);
+          doMax('tdcs.maxRssi', snap.rssi);
+          doMin('tdcs.minRssi', snap.rssi);
+          doMax('tdcs.maxHits', snap.hits);
+          if (snap.kmValid) {
+            if (snap.kmNeg) mark('kmNeg', () => doAdd('tdcs.kmNeg'));
+            if (snap.kmInc) mark('kmUp', () => doAdd('tdcs.kmUp'));
+            else mark('kmDown', () => doAdd('tdcs.kmDown'));
+            if (!snap.kmNeg) doMax('tdcs.maxKm', snap.kmAbs / 1000);
+          }
+          if (snap.trainClass) { cSet('tdcsClasses', snap.trainClass); ct('tdcsClasses', snap.trainClass); }
+          if (snap.locoType) {
+            const lt = snap.locoType + ' (' + snap.locoTypeCode + ')';
+            cSet('tdcsLocoTypes', lt);
+            ct('tdcsLocoTypes', lt);
+            cSet('models', snap.locoType);
+            ct('models', snap.locoType);
+            if (!dry && snap.locoNo > 0 &&
+                setsAdd('locoKeys', snap.locoType.toUpperCase() + '-' + snap.locoNo)) {
+              namedDirty = true;
+              const hit = namedMatch(snap.locoType, snap.locoNo);
+              if (hit) tally('namedLocos', hit.key, at);
+            }
+          }
+          if (snap.locoNo > 0) { cSet('tdcsLocoNos', String(snap.locoNo)); ct('tdcsLocoNos', String(snap.locoNo)); }
+          if (snap.station > 0) {
+            const stKey = snap.station + '/' + snap.stationExt;
+            cSet('tdcsStations', stKey);
+            ct('tdcsStations', stKey);
+          }
+          if (snap.section > 0) { cSet('tdcsSections', String(snap.section)); ct('tdcsSections', String(snap.section)); }
+          if (snap.routeCode > 0) { cSet('tdcsRoutes', String(snap.routeCode)); ct('tdcsRoutes', String(snap.routeCode)); }
+          if (snap.driver > 0) {
+            const dr = snap.driver + '/' + snap.driverExt;
+            cSet('tdcsDrivers', dr);
+            ct('tdcsDrivers', dr);
+          }
+          if (snap.sig) { cSet('tdcsSigs', snap.sig); ct('tdcsSigs', snap.sig); }
+          if (snap.sigType) { cSet('tdcsSigTypes', snap.sigType); ct('tdcsSigTypes', snap.sigType); }
+          if (snap.crew) { cSet('tdcsCrews', snap.crew); ct('tdcsCrews', snap.crew); }
+          if (snap.trainNumber > 0) {
+            cSet('tdcsTrainNums', String(snap.trainNumber));
+            ct('tdcsTrainNums', String(snap.trainNumber));
+            cSet('allTrains', snap.displayTrain);
+          }
+          if (!dry) checkSpecialNumbers(rec);
+          classifyTrainType(rec && rec.trainType, cSet, ct);
+        }
       }
-      if (rec.kind === 'lbj') applyLbj(rec, inc, isNew, becameComplete, day);
-      else applyTdcs(rec, inc, isNew, becameComplete, day);
-      if (rec.kind === 'tdcs' && rec.testFrame) return;
-      checkSpecialNumbers(rec);
-      checkTrainType(rec);
+
+      if (catalog) {
+        const facts = snap.kind === 'lbj' ? lbjCardFacts(snap) : tdcsCardFacts(snap);
+        for (const def of catalog.achievements) {
+          const rep = def.rule.repeat;
+          if (!rep || cs.hits[def.id]) continue;
+          if (repeatSatisfied(rep, facts)) {
+            cs.hits[def.id] = 1;
+            if (!dry) {
+              st.hits[def.id] = (st.hits[def.id] || 0) + 1;
+              addWitness(def.id, at, summary);
+            }
+          }
+        }
+      }
     }
 
     /* ---------------------------- timetable ------------------------------- */
@@ -1067,12 +1407,13 @@
     }
 
     function resolveTrainInfo(rec) {
-      if (!rec || rec.trainNumber <= 0) return;
+      if (!rec || !(rec.trainNumber > 0)) return;
       if (trainResolved[rec.key]) return;
       const info = trainInfoFor(rec);
       if (!info) return;
       trainResolved[rec.key] = 1;
       applyTrainInfo(rec, info);
+      st.timetableVersion = '1';
       st.updatedAt = Date.now();
       evaluate(true, rec.timeMs, summaryOf(rec));
       scheduleSave();
@@ -1081,9 +1422,15 @@
 
     function ensureTimetable(lbjEntries, tdcsEntries) {
       if (!(opts.trainInfo || trainInfoFn) || timetableBackfilling) return;
-      let pending = [];
-      (lbjEntries || []).forEach((e) => { const r = lbjRec(e); if (r.trainNumber > 0 && !trainResolved[r.key]) pending.push(r); });
-      (tdcsEntries || []).forEach((e) => { const r = tdcsRec(e); if (r.trainNumber > 0 && !trainResolved[r.key]) pending.push(r); });
+      const pending = [];
+      (lbjEntries || []).forEach((e) => {
+        const r = lbjRec(e);
+        if (r && r.trainNumber > 0 && !trainResolved[r.key]) pending.push(r);
+      });
+      (tdcsEntries || []).forEach((e) => {
+        const r = tdcsRec(e);
+        if (r && r.trainNumber > 0 && !trainResolved[r.key]) pending.push(r);
+      });
       if (!pending.length) return;
       timetableBackfilling = true;
       try {
@@ -1094,6 +1441,7 @@
           if (info) { applyTrainInfo(r, info); changed = true; }
         }
         if (changed) {
+          st.timetableVersion = '1';
           evaluate(false);
           st.updatedAt = Date.now();
           scheduleSave();
@@ -1142,123 +1490,7 @@
     function witnessesOf(id) { return (st.witnesses[id] || []).slice(); }
     function hitCount(id) { return st.hits[id] || 0; }
 
-    /* ----------------------------- page facts ----------------------------- */
-
-    function pageFacts(rec, inc) {
-      const p = { nums: {}, sets: {} };
-      const nums = p.nums;
-      const src = inc || rec;
-      const rssi = Number(src.rssi) || 0;
-      nums['page.rssi'] = rssi;
-      if (rec.kind === 'lbj') {
-        nums['page.lbj'] = 1;
-        nums['page.lbj.rssi'] = rssi;
-        if (src.hasShort) nums['page.lbj.short'] = 1;
-        if (src.hasDetail) nums['page.lbj.detail'] = 1;
-        if ((src.bcd || '').length >= 65) {
-          nums['page.lbj.merged'] = 1;
-          if ((src.bcd || '').indexOf('?') < 0) nums['page.lbj.cleanMerged'] = 1;
-        }
-        if (src.quality === 1) nums['page.lbj.lowq'] = 1;
-        if (src.rawOnly || src.isRawOnly) nums['page.lbj.raw'] = 1;
-        if (src.hasDetail && !src.hasShort && src.sessTrainKey) nums['page.lbj.borrowed'] = 1;
-        if (src.address && (src.address < 1233999 || src.address > 1234002)) nums['page.lbj.unknownAddr'] = 1;
-        if (rssi <= -90 && src.quality === 0 && src.hasShort) nums['page.lbj.weakSignal'] = 1;
-        const sp = parseInt(src.speed, 10);
-        if (isFinite(sp) && String(src.speed).trim() !== '-') {
-          nums['page.lbj.speed'] = sp;
-          if (sp === 0) nums['page.lbj.zeroSpeed'] = 1;
-        }
-        const kmv = parseFloat(src.km);
-        if (isFinite(kmv) && String(src.km).trim() !== '-') nums['page.lbj.km'] = kmv;
-        if (src.direction === '上行') nums['page.lbj.up'] = 1;
-        else if (src.direction === '下行') nums['page.lbj.down'] = 1;
-      } else {
-        nums['page.tdcs'] = 1;
-        nums['page.tdcs.rssi'] = rssi;
-        if (src.testFrame) {
-          nums['page.tdcs.test'] = 1;
-        } else {
-          if (src.isFullyDecoded) nums['page.tdcs.full'] = 1;
-          const sp = parseInt(src.speed, 10);
-          if (isFinite(sp) && String(src.speed).trim() !== '-') {
-            nums['page.tdcs.speed'] = sp;
-            if (sp === 0) nums['page.tdcs.zeroSpeed'] = 1;
-          }
-          nums['page.tdcs.weight'] = src.weight || 0;
-          nums['page.tdcs.cars'] = src.cars || 0;
-          nums['page.tdcs.length'] = (src.length10 || 0) / 10;
-          if (src.kmValid) {
-            nums['page.tdcs.km'] = (src.kmAbs || 0) / 1000;
-            if (src.kmNeg) nums['page.tdcs.kmNeg'] = 1;
-            if (src.kmInc) nums['page.tdcs.kmUp'] = 1; else nums['page.tdcs.kmDown'] = 1;
-          }
-          if (src.direction === '上行') nums['page.tdcs.up'] = 1;
-          else if (src.direction === '下行') nums['page.tdcs.down'] = 1;
-        }
-      }
-      /* special numbers of this page's own fields */
-      const trainNo = Number(src.trainNumber) || 0;
-      if (trainNo > 0) {
-        const s = String(trainNo);
-        if (isRepdigit(s)) nums['page.trainRepdigit'] = 1;
-        if (isSequential(s)) nums['page.trainSeq'] = 1;
-        if (isPalindrome(s)) nums['page.trainPalindrome'] = 1;
-        if (s.length >= 3 && trainNo % 100 === 0) nums['page.trainRound'] = 1;
-        if (s.length >= 4 && trainNo % 1000 === 0) nums['page.trainRound1000'] = 1;
-      }
-      const locoNo = rec.kind === 'lbj' ? regLocoNo(src) : (src.locoNo || 0);
-      if (locoNo > 0) {
-        const s = String(locoNo);
-        if (isRepdigit(s)) nums['page.locoRepdigit'] = 1;
-        if (isSequential(s)) nums['page.locoSeq'] = 1;
-        if (isPalindrome(s)) nums['page.locoPalindrome'] = 1;
-        if (isAbab(s)) nums['page.locoAbab'] = 1;
-        if (isAabb(s)) nums['page.locoAabb'] = 1;
-        if (s.length >= 3 && locoNo % 100 === 0) nums['page.locoRound'] = 1;
-        if (s.length >= 4 && locoNo % 1000 === 0) nums['page.locoRound1000'] = 1;
-      }
-      const model = rec.kind === 'lbj'
-        ? (src.model && src.model !== '--' ? src.model : '')
-        : (function () {
-          const m = String(src.locoType || '').split(' (')[0].trim();
-          return HEX_FALLBACK.test(m) ? '' : m;
-        })();
-      if (model && locoNo > 0) {
-        const hit = namedMatch(model, locoNo);
-        if (hit) p.sets.pageNamed = [hit.key];
-      }
-      let kmDigits = null;
-      let kmValue = null;
-      if (rec.kind === 'lbj') {
-        const raw = String(src.km == null ? '' : src.km).trim();
-        const v = parseFloat(raw);
-        const d = raw.replace(/[^0-9]/g, '');
-        if (isFinite(v) && d.length >= 3) { kmDigits = d; kmValue = v; }
-      } else if (src.kmValid) {
-        kmDigits = Math.floor((src.kmAbs || 0) / 1000) + String((src.kmAbs || 0) % 1000).padStart(3, '0');
-        kmValue = (src.kmAbs || 0) / 1000;
-      }
-      if (kmDigits != null && kmValue != null) {
-        if (isRepdigit(kmDigits)) nums['page.kmRepdigit'] = 1;
-        if (isSequential(kmDigits)) nums['page.kmSeq'] = 1;
-        if (isPalindrome(kmDigits)) nums['page.kmPalindrome'] = 1;
-        if (Math.abs(kmValue - Math.round(kmValue)) < 1e-6) {
-          const k = Math.round(kmValue);
-          nums['page.kmWhole'] = 1;
-          if (k >= 100 && k % 100 === 0) nums['page.kmRound100'] = 1;
-          if (k >= 1000 && k % 1000 === 0) nums['page.kmRound1000'] = 1;
-        }
-      }
-      const d = new Date(src.timeMs || Date.now());
-      const hour = d.getHours();
-      if (hour >= 0 && hour <= 4) nums['page.night'] = 1;
-      if (hour === 5 || hour === 6) nums['page.dawn'] = 1;
-      if (hour === 18 || hour === 19) nums['page.dusk'] = 1;
-      const dow = d.getDay();
-      if (dow === 0 || dow === 6) nums['page.weekend'] = 1;
-      return p;
-    }
+    /* ----------------------------- card facts ----------------------------- */
 
     function repeatSatisfied(c, p) {
       if (c.set) {
@@ -1268,22 +1500,16 @@
         return true;
       }
       if (!c.metric) return true;
-      /* A page fact that this kind of page does not carry must not match
+      /* LBJ cards carry both valid halves: a weak-signal threshold looks at
+       * the weakest half, a strong-signal threshold at the strongest. */
+      if (c.metric === 'page.lbj.rssi' && p.rssiMin !== undefined) {
+        const v = (c.op === '<=' || c.op === '<') ? p.rssiMin : p.rssiMax;
+        return compare(v, c.op, c.target);
+      }
+      /* A fact that this kind of card does not carry must not match
        * (0 would wrongly satisfy negative targets like RSSI >= -50). */
       if (!Object.prototype.hasOwnProperty.call(p.nums, c.metric)) return false;
       return compare(p.nums[c.metric], c.op, c.target);
-    }
-
-    function countHits(p, at, summary) {
-      if (!catalog) return;
-      for (const def of catalog.achievements) {
-        const rep = def.rule.repeat;
-        if (!rep) continue;
-        if (repeatSatisfied(rep, p)) {
-          st.hits[def.id] = (st.hits[def.id] || 0) + 1;
-          addWitness(def.id, at, summary);
-        }
-      }
     }
 
     /* ------------------------------ metrics ------------------------------- */
@@ -1523,63 +1749,65 @@
 
     /* ------------------------------- events ------------------------------- */
 
-    function handleEvent(rec, inc, isNew, pageAdded) {
-      if (!catalog) return 0;
-      const summary = summaryOf(rec);
-      if (pageAdded) countHits(pageFacts(rec, inc || rec), rec.timeMs, summary);
-      let became = false;
-      if (rec.isFullyDecoded && !completeSeen[rec.key]) {
-        completeSeen[rec.key] = 1;
-        became = true;
-      }
-      applyEvent(rec, inc, isNew, became);
+    function handleEvent(snap, rec, summary) {
+      if (!catalog || !snap) return 0;
+      applyCard(snap, rec, summary, false);
       st.updatedAt = Date.now();
-      const n = evaluate(true, rec.timeMs, summary);
+      const n = evaluate(true, snap.time, summary);
       resolveTrainInfo(rec);
       scheduleSave();
       if (onChange) onChange();
       return n;
     }
 
+    /* `page`, `isNew` and `pageAdded` are kept for API compatibility: the
+     * engine always reads the merged card, so a duplicate page or frame can
+     * never count twice. */
     function onLbj(ent, page, isNew, pageAdded) {
       if (!ent) return 0;
-      const rec = lbjRec(ent);
-      const inc = page ? lbjPageRec(page) : null;
-      return handleEvent(rec, inc, !!isNew, pageAdded !== false);
+      const snap = lbjSnapshot(ent);
+      if (!snap) return 0;
+      const rec = lbjRecFromSnap(snap, ent);
+      return handleEvent(snap, rec, summaryOf(rec));
     }
 
     function onTdcs(ent, page, isNew, pageAdded) {
       if (!ent) return 0;
-      const rec = tdcsRec(ent);
-      const inc = page ? tdcsRec(page) : null;
-      return handleEvent(rec, inc, !!isNew, pageAdded !== false);
+      const snap = tdcsSnapshot(ent);
+      if (!snap) return 0;
+      const rec = tdcsRecFromSnap(snap);
+      return handleEvent(snap, rec, summaryOf(rec));
     }
 
     function backfill(lbjEntries, tdcsEntries) {
-      if (st.backfilled) return 0;
       const items = [];
       (lbjEntries || []).forEach((e) => {
-        const r = lbjRec(e);
-        r.isNew = true;
-        items.push(r);
+        const snap = lbjSnapshot(e);
+        if (!snap) return;
+        const rec = lbjRecFromSnap(snap, e);
+        items.push({ snap, rec, summary: summaryOf(rec) });
       });
       (tdcsEntries || []).forEach((e) => {
-        const r = tdcsRec(e);
-        r.isNew = true;
-        items.push(r);
+        const snap = tdcsSnapshot(e);
+        if (!snap) return;
+        const rec = tdcsRecFromSnap(snap);
+        items.push({ snap, rec, summary: summaryOf(rec) });
       });
-      items.sort((a, b) => a.timeMs - b.timeMs);
-      let unlocked = 0;
-      for (const rec of items) {
-        const summary = summaryOf(rec);
-        if (catalog) countHits(pageFacts(rec, rec), rec.timeMs, summary);
-        let became = false;
-        if (rec.isFullyDecoded && !completeSeen[rec.key]) {
-          completeSeen[rec.key] = 1;
-          became = true;
+      items.sort((a, b) => a.snap.time - b.snap.time);
+      if (st.backfilled) {
+        /* Restored cards: mark what is already in the saved stats without
+         * touching it, so a later page merging into them only adds the delta. */
+        for (const it of items) {
+          const cs = cardStates[it.snap.key];
+          if (!cs || !cs.snap) applyCard(it.snap, it.rec, it.summary, true);
+          if (st.timetableVersion && it.rec.trainNumber > 0) trainResolved[it.rec.key] = 1;
         }
-        applyEvent(rec, null, true, became);
-        if (catalog) unlocked += evaluate(false, rec.timeMs, summary);
+        return 0;
+      }
+      let unlocked = 0;
+      for (const it of items) {
+        applyCard(it.snap, it.rec, it.summary, false);
+        if (catalog) unlocked += evaluate(false, it.snap.time, it.summary);
       }
       st.backfilled = true;
       st.updatedAt = Date.now();

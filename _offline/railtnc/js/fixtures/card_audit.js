@@ -25,6 +25,10 @@ function tsLocal(s) {
   const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2}) (\d{1,2}):(\d{2}):(\d{2})$/.exec(s);
   return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0;
 }
+function dayKey(ms) {
+  const d = new Date(ms);
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function tdcsFrame(d) {
   const f = new Uint8Array(45);
   f[0] = 0x0C; f[1] = 43; f[10] = 32; f[7] = 0x1F; f[8] = 0x8C; f[9] = 0x30;
@@ -210,6 +214,7 @@ for (const ent of lbjStore.entries.slice().sort((a, b) => a.time - b.time)) {
   const cardTime = firstValid || ent.time;
   markTime(cardTime);
   add('count.all'); add('count.lbj');
+  sAdd('lbjDays', dayKey(cardTime));
   const facts = { nums: { 'page.lbj': 1 }, sets: {} };
   const dt = new Date(cardTime);
   if (dt.getHours() <= 4) facts.nums['page.night'] = 1;
@@ -219,6 +224,7 @@ for (const ent of lbjStore.entries.slice().sort((a, b) => a.time - b.time)) {
   const dayK = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
   if (short) {
     add('lbj.short');
+    facts.nums['page.lbj.short'] = 1;
     const sp = parseInt(short.speed, 10);
     if (isFinite(sp)) { maxC('lbj.maxSpeed', sp); facts.nums['page.lbj.speed'] = sp; if (sp === 0) facts.nums['page.lbj.zeroSpeed'] = 1; }
     const kmv = parseFloat(short.km);
@@ -253,7 +259,6 @@ for (const ent of lbjStore.entries.slice().sort((a, b) => a.time - b.time)) {
   if (detail) {
     add('lbj.detail');
     facts.nums['page.lbj.detail'] = 1;
-    if (short) facts.nums['page.lbj.short'] = 1;
     facts.nums['page.lbj.rssi'] = detail.rssi;
     if (detail.rssi <= -120) add('lbj.weakSignal');
     maxC('lbj.maxRssi', detail.rssi); minC('lbj.minRssi', detail.rssi);
@@ -303,6 +308,7 @@ for (const e of tdcsStore.entries.slice().sort((a, b) => a.time - b.time)) {
   const cardTime = tdcsFirstTime.get(e.trainNo) || e.time;
   markTime(cardTime);
   add('count.all'); add('count.tdcs');
+  sAdd('tdcsDays', dayKey(cardTime));
   const facts = { nums: { 'page.tdcs': 1 }, sets: {} };
   const dt = new Date(cardTime);
   if (dt.getHours() <= 4) facts.nums['page.night'] = 1;
@@ -390,6 +396,7 @@ function metric(name) {
     case 'time.maxPerDay': { let m = 0; for (const k of Object.keys(st.days)) m = Math.max(m, st.days[k]); return m; }
     case 'time.crossTrains': return intersect('lbjTrainNums', 'tdcsTrainNums');
     case 'time.crossLocos': return intersect('lbjLocoNos', 'tdcsLocoNos');
+    case 'time.bothKindsDays': return intersect('lbjDays', 'tdcsDays');
     case 'time.lbjBothDirDays': {
       const s = st.sets.lbjDirDays || {};
       const both = new Set();

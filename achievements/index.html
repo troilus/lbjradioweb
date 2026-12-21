@@ -799,23 +799,13 @@
     var title = st.name && st.name.length ? st.name : (demo ? "示例用户" : "未设置用户名");
     var html = '<div class="avatar">' + (demo ? "🎮" : "🙂") + '</div>' +
       '<div class="who"><div class="name">' + esc(title) +
-      '<span class="tag">' + (demo ? "示例数据，仅供预览" : "已读取导入的成就数据") + '</span></div>' +
-      '<div class="uid">用户 ID：' + esc(st.owner || "—") + '</div></div>' +
+      '<span class="tag">' + (demo ? "示例数据，仅供预览" : "已读取导入的成就数据") + '</span></div></div>' +
       '<div class="acts">' +
       '<button class="btn primary" id="btnImport">导入成就数据</button>' +
-      '<button class="btn" id="btnCopyUid">复制用户 ID</button>' +
       (demo ? '' : '<button class="btn" id="btnDemo">恢复示例用户</button>') +
       '</div>';
     $("profile").innerHTML = html;
     $("btnImport").addEventListener("click", function () { $("importFile").click(); });
-    $("btnCopyUid").addEventListener("click", function () {
-      var uid = st.owner || "";
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(uid).then(function () {
-          $("recordsNote").textContent = "用户 ID 已复制到剪贴板";
-        }, function () {});
-      }
-    });
     if ($("btnDemo")) {
       $("btnDemo").addEventListener("click", function () {
         $("recordsNote").textContent = "示例数据 · 可导入 App 导出的成就数据查看自己的纪录";

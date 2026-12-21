@@ -853,10 +853,12 @@ canvas.wave {
 .achv-uid { font-family: var(--font-mono); font-size: 11px; color: var(--accent); word-break: break-all; margin-top: 2px; }
 .achv-profile .acts { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .achv-name-input { height: 30px; padding: 0 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; width: 150px; background: #fff; }
-.achv-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 2px 0; }
+.achv-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 2px 0; }
 .achv-head h3 { margin: 0; font-size: 14px; }
-.achv-note { font-size: 11px; color: var(--text-muted); }
+.achv-note { font-size: 11px; color: var(--text-muted); flex: 1; min-width: 160px; }
+.achv-toggle { flex: none; }
 .achv-records { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.achv-records.collapsed { display: none; }
 .achv-rec { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 11px; position: relative; overflow: hidden; }
 .achv-rec::after { content: ''; position: absolute; right: -18px; top: -18px; width: 54px; height: 54px; border-radius: 50%; background: #eff6ff; }
 .achv-rec .r-top { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); position: relative; z-index: 1; }
@@ -873,6 +875,9 @@ canvas.wave {
 .achv-input { height: 32px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; background: #f9fafb; outline: none; }
 .achv-input:focus { border-color: var(--accent); background: #fff; }
 .achv-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+.achv-filter { display: flex; gap: 6px; align-items: center; }
+.achv-filter .achv-input { flex: 1; min-width: 0; }
+.achv-select { flex: none !important; width: auto; min-width: 104px; cursor: pointer; color: var(--text); }
 .achv-chip { border: 1px solid var(--border); background: #f9fafb; border-radius: 999px; padding: 4px 10px; font-size: 11px; cursor: pointer; user-select: none; color: var(--text); }
 .achv-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 .achv-chip.rare.active { background: #2563eb; border-color: #2563eb; }
@@ -899,6 +904,16 @@ canvas.wave {
 .achv-card .bar > i { display: block; height: 100%; background: #3b82f6; border-radius: 99px; }
 .achv-card.unlocked { background: #fbfefb; border-color: #a7e3b5; }
 .achv-card.unlocked .bar > i { background: #10b981; }
+.achv-card.locked { background: #f5f6f8; border-color: #e2e8f0; }
+.achv-card.locked::before { background: #cbd5e1 !important; }
+.achv-card.locked .icon,
+.achv-card.locked .name,
+.achv-card.locked .rarity,
+.achv-card.locked .desc { filter: grayscale(1); opacity: .55; }
+.achv-card.locked .bar { background: #e8ebef; }
+.achv-card.locked .bar > i { background: #94a3b8; }
+.achv-card.locked .foot { opacity: .75; }
+.achv-card.locked:hover { border-color: #cbd5e1; box-shadow: 0 3px 10px rgba(15, 23, 42, .08); }
 .achv-card .foot { display: flex; align-items: center; gap: 6px; font-size: 10px; color: var(--text-secondary); flex-wrap: wrap; }
 .achv-card .foot .pts { font-weight: 700; color: #d97706; }
 .achv-card .foot .hit { color: #059669; font-weight: 600; }

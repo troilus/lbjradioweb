@@ -212,8 +212,12 @@
   let achvTimer = null;
   let achvCategory = 'all';
   let achvRarity = 'all';
+  let achvStatus = 'all';
   let achvQuery = '';
   let achvTriedTimetable = false;
+  const ACHV_REC_KEY = 'railtnc-achv-records-collapsed';
+  let achvRecordsCollapsed = false;
+  try { achvRecordsCollapsed = localStorage.getItem(ACHV_REC_KEY) === '1'; } catch (e) { /* ignore */ }
   if (AchvApi) {
     let cachedCat = null;
     let cachedRail = null;
@@ -2067,9 +2071,19 @@
   function renderAchv() {
     if (!achv || state.tab !== 'achv') return;
     renderAchvProfile();
+    applyAchvRecordsCollapsed();
     renderAchvRecords();
     renderAchvChips();
     renderAchvGrid();
+  }
+  function applyAchvRecordsCollapsed() {
+    const el = $('achv-records');
+    const btn = $('achv-records-toggle');
+    if (el) el.classList.toggle('collapsed', achvRecordsCollapsed);
+    if (btn) {
+      btn.textContent = achvRecordsCollapsed ? '展开' : '收起';
+      btn.setAttribute('aria-expanded', achvRecordsCollapsed ? 'false' : 'true');
+    }
   }
   function applyCatalogText(text, source) {
     if (!achv) return false;
@@ -2189,29 +2203,23 @@
       '<div class="achv-who">' +
       '<div class="achv-name">' + (p.name ? esc(p.name) : '未设置用户名') +
       '<span class="tag">' + esc(achv.catalogSource() || '') + '</span></div>' +
-      '<div class="achv-uid">用户 ID：' + esc(p.owner || '—') + '</div>' +
       '</div>' +
       '<div class="acts">' +
       '<input id="achv-name-input" class="achv-name-input" type="text" maxlength="20" ' +
       'placeholder="用户名（最多 20 字）" value="' + esc(p.name || '') + '">' +
       '<button id="achv-name-save" class="btn" type="button">保存用户名</button>' +
-      '<button id="achv-uid-copy" class="btn" type="button">复制 ID</button>' +
-      '<button id="achv-uid-new" class="btn" type="button">生成新 ID</button>' +
       '</div>';
     $('achv-name-save').addEventListener('click', () => {
       achv.setUserName($('achv-name-input').value);
       achvNote('用户名已保存');
       renderAchvProfile();
     });
-    $('achv-uid-copy').addEventListener('click', () => {
-      copyText(p.owner).then(() => achvNote('用户 ID 已复制'));
-    });
-    $('achv-uid-new').addEventListener('click', () => {
-      if (!confirm('生成新的用户 ID（UUID）？本机成就进度、达成次数都会保留，只更换对外展示和导出使用的 ID。')) return;
-      achv.regenerateOwner();
-      renderAchvProfile();
-      achvNote('已生成新的用户 ID');
-    });
+    const nameInput = $('achv-name-input');
+    if (nameInput) {
+      nameInput.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') $('achv-name-save').click();
+      });
+    }
   }
   function achvAchFor(metricName, value) {
     const cat = achv.catalog();
@@ -2364,6 +2372,9 @@
     const list = cat.achievements.filter((a) => {
       if (achvCategory !== 'all' && a.category !== achvCategory) return false;
       if (achvRarity !== 'all' && a.rarity !== achvRarity) return false;
+      const isUnlocked = st.unlocks[a.id] !== undefined;
+      if (achvStatus === 'unlocked' && !isUnlocked) return false;
+      if (achvStatus === 'locked' && isUnlocked) return false;
       if (!q) return true;
       return (a.id + ' ' + a.name + ' ' + a.desc + ' ' + a.category + ' ' + a.rarity)
         .toLowerCase().indexOf(q) >= 0;
@@ -2390,7 +2401,7 @@
           '<span class="pts">' + a.points + ' 点</span>';
       }
       const barPct = unlocked ? 100 : Math.round(Math.max(0, Math.min(1, prog)) * 100);
-      return '<div class="achv-card ' + r + (unlocked ? ' unlocked' : '') + '" data-id="' + esc(a.id) + '">' +
+      return '<div class="achv-card ' + r + (unlocked ? ' unlocked' : ' locked') + '" data-id="' + esc(a.id) + '">' +
         '<div class="head"><span class="icon">' + (hide ? '❓' : esc(a.icon)) + '</span>' +
         '<span class="name">' + (hide ? '???' : esc(a.name)) + '</span>' +
         '<span class="rarity ' + r + '">' + (hide ? '隐藏' : achvRarityLabel(r)) + '</span></div>' +
@@ -2658,6 +2669,22 @@
       search.addEventListener('input', () => {
         achvQuery = search.value;
         renderAchvGrid();
+      });
+    }
+    const statusSel = $('achv-status');
+    if (statusSel) {
+      statusSel.value = achvStatus;
+      statusSel.addEventListener('change', () => {
+        achvStatus = statusSel.value || 'all';
+        renderAchvGrid();
+      });
+    }
+    const recToggle = $('achv-records-toggle');
+    if (recToggle) {
+      recToggle.addEventListener('click', () => {
+        achvRecordsCollapsed = !achvRecordsCollapsed;
+        try { localStorage.setItem(ACHV_REC_KEY, achvRecordsCollapsed ? '1' : '0'); } catch (e) { /* ignore */ }
+        applyAchvRecordsCollapsed();
       });
     }
     const detail = $('achv-detail');
