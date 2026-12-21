@@ -2,7 +2,7 @@
  *
  * Same data as the Android app:
  *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
- *   - state:   { model: 2, owner, name, counters, sets, hours, days, unlocks,
+ *   - state:   { model: 3, owner, name, counters, sets, hours, days, unlocks,
  *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
@@ -93,6 +93,21 @@
     while (t.endsWith('线')) t = t.slice(0, -1);
     t = t.replace(/高铁/g, '高速');
     return t;
+  }
+
+  /** Reject garbled route names ("成都孰]?"): at least one CJK character and
+   *  only CJK / letters / digits / common punctuation. */
+  function routeOk(s) {
+    const t = String(s == null ? '' : s).trim();
+    if (!t || t.length > 12) return false;
+    let cjk = false;
+    for (const ch of t) {
+      const c = ch.codePointAt(0);
+      if (c >= 0x4E00 && c <= 0x9FFF) cjk = true;
+      else if (/[A-Za-z0-9（）()·_-]/.test(ch)) { /* ok */ }
+      else return false;
+    }
+    return cjk;
   }
 
   function isRepdigit(s) {
@@ -266,7 +281,7 @@
 
   function emptyState() {
     return {
-      schema: 1, model: 2, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 3, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -343,7 +358,7 @@
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, model: 2, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 3, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -498,7 +513,7 @@
     const mc = parseInt(reg.slice(0, 3), 10);
     if (!modelsLib()[mc]) return false;
     const lib = lbjLib();
-    if (!lib || !lib.decodeRoute(d)) return false;
+    if (!lib || !routeOk(lib.decodeRoute(d))) return false;
     const lon = lib.dmsToDeg(d.slice(30, 39), 3, 'E');
     const lat = lib.dmsToDeg(d.slice(39, 47), 2, 'N');
     return typeof lon === 'number' && isFinite(lon) &&
@@ -583,7 +598,7 @@
         const route = String(ent.route || '').trim();
         const lat = finiteOrNull(ent.latDeg);
         const lon = finiteOrNull(ent.lonDeg);
-        if (/^\d{8}$/.test(reg) && model && route && lat !== null && lon !== null) {
+        if (/^\d{8}$/.test(reg) && model && routeOk(route) && lat !== null && lon !== null) {
           detail = {
             model, modelCode: Number(ent.modelCode) || (parseInt(reg.slice(0, 3), 10) || 0),
             reg, route, lat, lon, pref: String(ent.pref || ''),
@@ -713,7 +728,7 @@
         const raw = storage.getItem(key);
         if (raw) {
           const obj = JSON.parse(raw);
-          const oldModel = !obj || Number(obj.model) !== 2;
+          const oldModel = !obj || Number(obj.model) !== 3;
           st = normState(obj);
           /* One-time upgrade from the old per-page/per-frame stats: keep the
            * profile, drop the counters and let backfill rebuild them from the
@@ -1388,13 +1403,19 @@
           tally('stations', name, at);
         }
       }
+      /* 时刻表线路只进 ttLines，不进用户看到的「线路」收集，也不匹配线路图鉴。 */
+      const ttLines = new Set();
       for (const s of stations) {
         const line = String(s.line || '').trim();
         if (!line) continue;
         for (const part of line.split('/')) {
           const nm = part.trim();
-          if (nm) addRouteName(nm, at, false);
+          if (nm) ttLines.add(nm);
         }
+      }
+      for (const nm of ttLines) {
+        setsAdd('ttLines', nm);
+        tally('ttLines', nm, at);
       }
     }
 

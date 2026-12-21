@@ -880,7 +880,12 @@ canvas.wave {
 .achv-rec .r-sub .r-time { color: #059669; }
 .achv-rec.empty .r-val { color: var(--text-muted); }
 .achv-toolbar { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
-.achv-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.achv-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.achv-tt-progress { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 140px; }
+.achv-tt-progress.hidden { display: none; }
+.achv-tt-progress .bar { flex: 1; height: 6px; border-radius: 99px; background: #e5e7eb; overflow: hidden; }
+.achv-tt-progress .bar > i { display: block; height: 100%; width: 0; background: #3b82f6; border-radius: 99px; transition: width .15s; }
+.achv-tt-progress > span { font-size: 11px; color: var(--text-secondary); min-width: 34px; text-align: right; }
 .achv-paste { display: flex; gap: 6px; }
 .achv-paste .achv-input { flex: 1; min-width: 0; }
 .achv-input { height: 32px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; background: #f9fafb; outline: none; }
@@ -1069,17 +1074,11 @@ canvas.wave {
     <div id="achv-records" class="achv-records"></div>
     <div class="achv-toolbar">
       <div class="achv-actions">
-        <button id="achv-import-btn" class="btn" type="button">导入文件</button>
-        <button id="achv-export-btn" class="btn" type="button">导出 JSON</button>
-        <button id="achv-copy-code" class="btn" type="button">复制分享码</button>
-        <button id="achv-refresh" class="btn" type="button">刷新列表</button>
         <button id="achv-load-tt" class="btn" type="button" title="加载时刻表数据（约 9.5 MB）以统计局段、运行时长、车站与区间线路">加载时刻表补全</button>
-        <input id="achv-file" type="file" accept=".json,.txt,application/json,text/plain" hidden>
-      </div>
-      <div class="achv-paste">
-        <input id="achv-paste-input" class="achv-input" type="text"
-               placeholder="粘贴 LBJK-AC-1: 分享码 或 JSON，点「导入文本」">
-        <button id="achv-paste-btn" class="btn" type="button">导入文本</button>
+        <div id="achv-tt-progress" class="achv-tt-progress hidden">
+          <div class="bar"><i id="achv-tt-bar"></i></div>
+          <span id="achv-tt-text">0%</span>
+        </div>
       </div>
       <div id="achv-chips" class="achv-chips"></div>
       <div class="achv-filter">
@@ -6189,7 +6188,7 @@ canvas.wave {
  *
  * Same data as the Android app:
  *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
- *   - state:   { model: 2, owner, name, counters, sets, hours, days, unlocks,
+ *   - state:   { model: 3, owner, name, counters, sets, hours, days, unlocks,
  *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
@@ -6280,6 +6279,21 @@ canvas.wave {
     while (t.endsWith('线')) t = t.slice(0, -1);
     t = t.replace(/高铁/g, '高速');
     return t;
+  }
+
+  /** Reject garbled route names ("成都孰]?"): at least one CJK character and
+   *  only CJK / letters / digits / common punctuation. */
+  function routeOk(s) {
+    const t = String(s == null ? '' : s).trim();
+    if (!t || t.length > 12) return false;
+    let cjk = false;
+    for (const ch of t) {
+      const c = ch.codePointAt(0);
+      if (c >= 0x4E00 && c <= 0x9FFF) cjk = true;
+      else if (/[A-Za-z0-9（）()·_-]/.test(ch)) { /* ok */ }
+      else return false;
+    }
+    return cjk;
   }
 
   function isRepdigit(s) {
@@ -6453,7 +6467,7 @@ canvas.wave {
 
   function emptyState() {
     return {
-      schema: 1, model: 2, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 3, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -6530,7 +6544,7 @@ canvas.wave {
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, model: 2, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 3, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -6685,7 +6699,7 @@ canvas.wave {
     const mc = parseInt(reg.slice(0, 3), 10);
     if (!modelsLib()[mc]) return false;
     const lib = lbjLib();
-    if (!lib || !lib.decodeRoute(d)) return false;
+    if (!lib || !routeOk(lib.decodeRoute(d))) return false;
     const lon = lib.dmsToDeg(d.slice(30, 39), 3, 'E');
     const lat = lib.dmsToDeg(d.slice(39, 47), 2, 'N');
     return typeof lon === 'number' && isFinite(lon) &&
@@ -6770,7 +6784,7 @@ canvas.wave {
         const route = String(ent.route || '').trim();
         const lat = finiteOrNull(ent.latDeg);
         const lon = finiteOrNull(ent.lonDeg);
-        if (/^\d{8}$/.test(reg) && model && route && lat !== null && lon !== null) {
+        if (/^\d{8}$/.test(reg) && model && routeOk(route) && lat !== null && lon !== null) {
           detail = {
             model, modelCode: Number(ent.modelCode) || (parseInt(reg.slice(0, 3), 10) || 0),
             reg, route, lat, lon, pref: String(ent.pref || ''),
@@ -6900,7 +6914,7 @@ canvas.wave {
         const raw = storage.getItem(key);
         if (raw) {
           const obj = JSON.parse(raw);
-          const oldModel = !obj || Number(obj.model) !== 2;
+          const oldModel = !obj || Number(obj.model) !== 3;
           st = normState(obj);
           /* One-time upgrade from the old per-page/per-frame stats: keep the
            * profile, drop the counters and let backfill rebuild them from the
@@ -7575,13 +7589,19 @@ canvas.wave {
           tally('stations', name, at);
         }
       }
+      /* 时刻表线路只进 ttLines，不进用户看到的「线路」收集，也不匹配线路图鉴。 */
+      const ttLines = new Set();
       for (const s of stations) {
         const line = String(s.line || '').trim();
         if (!line) continue;
         for (const part of line.split('/')) {
           const nm = part.trim();
-          if (nm) addRouteName(nm, at, false);
+          if (nm) ttLines.add(nm);
         }
+      }
+      for (const nm of ttLines) {
+        setsAdd('ttLines', nm);
+        tally('ttLines', nm, at);
       }
     }
 
@@ -9278,19 +9298,69 @@ canvas.wave {
     });
   }
 
-  function ensureMapData() {
-    if (state.mapData) return state.mapData;
+  /* Online timetable tables: fetch with byte progress, then run the script
+   * from a Blob URL.  file:// keeps the plain <script> path (no XHR). */
+  function loadTimetableScript(src, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (!globalThis.XMLHttpRequest || globalThis.location.protocol === 'file:') {
+        loadScript(src).then(resolve, reject);
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', src, true);
+      xhr.onprogress = (ev) => {
+        if (!onProgress) return;
+        const guess = src.indexOf('routes.js') >= 0 ? 11000000 : 1100000;
+        const total = ev.lengthComputable && ev.total > 0 ? ev.total : guess;
+        onProgress(Math.min(0.99, ev.loaded / total));
+      };
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new Error('HTTP ' + xhr.status));
+          return;
+        }
+        const blob = new Blob([xhr.responseText], { type: 'text/javascript' });
+        const url = URL.createObjectURL(blob);
+        loadScript(url).then(() => {
+          URL.revokeObjectURL(url);
+          resolve();
+        }, (e) => {
+          URL.revokeObjectURL(url);
+          reject(e);
+        });
+      };
+      xhr.onerror = () => reject(new Error('数据加载失败'));
+      xhr.send();
+    });
+  }
+
+  function ensureMapData(onProgress) {
+    if (state.mapData && !onProgress) return state.mapData;
+    if (state.mapData && onProgress) {
+      return state.mapData.then(() => onProgress(1));
+    }
     state.mapData = (async () => {
-      if (globalThis.RailGeo && RailGeo.ready()) return;
+      if (globalThis.RailGeo && RailGeo.ready()) {
+        if (onProgress) onProgress(1);
+        return;
+      }
       /* Offline build: the tables ship inside the ZIP, nothing is fetched from
        * the network.  They are plain `window.ROUTE_DATA = {...}` scripts, so a
        * <script> tag works from file:// where fetch()/XHR would be blocked.
        * The online single-file build sets RAILTNC_DATA_BASE to the timetable
        * host, because a lone HTML file cannot carry the ~9.5 MB tables. */
       const base = globalThis.RAILTNC_DATA_BASE || 'data/';
-      await loadScript(base + 'routes.js');
-      try { await loadScript(base + 'meta.js'); }
-      catch (e) { /* the route table alone is enough */ }
+      if (globalThis.RAILTNC_DATA_BASE) {
+        await loadTimetableScript(base + 'routes.js', (p) => onProgress && onProgress(p * 0.9));
+        await loadTimetableScript(base + 'meta.js', (p) => onProgress && onProgress(0.9 + p * 0.1));
+      } else {
+        if (onProgress) onProgress(0.2);
+        await loadScript(base + 'routes.js');
+        if (onProgress) onProgress(0.8);
+        try { await loadScript(base + 'meta.js'); }
+        catch (e) { /* the route table alone is enough */ }
+        if (onProgress) onProgress(1);
+      }
     })().catch((e) => {
       state.mapData = null;
       throw e;
@@ -10390,15 +10460,33 @@ canvas.wave {
       loadAchvRail(false).then(() => { if (state.tab === 'achv') renderAchv(); });
     }
   }
+  let achvTtLoading = false;
+  function achvTtProgress(p, text) {
+    const wrap = $('achv-tt-progress');
+    const bar = $('achv-tt-bar');
+    const label = $('achv-tt-text');
+    const btn = $('achv-load-tt');
+    if (wrap) wrap.classList.toggle('hidden', p == null);
+    if (bar && p != null) bar.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%';
+    if (label) label.textContent = text || (p != null ? Math.round(p * 100) + '%' : '');
+    if (btn) btn.textContent = p == null ? '加载时刻表补全' : '加载中…';
+  }
   function achvLoadTimetable() {
-    if (!achv) return;
+    if (!achv || achvTtLoading) return;
+    achvTtLoading = true;
     achvNote('正在加载时刻表数据（约 9.5 MB），完成后统计局段/运行时长/车站…');
-    ensureMapData().then(() => {
+    achvTtProgress(0, '0%');
+    ensureMapData((p) => achvTtProgress(p, Math.round(p * 100) + '%')).then(() => {
+      achvTtProgress(1, '100%');
       achv.ensureTimetable(state.lbjStore.entries, state.tdcsStore.entries);
       if (state.tab === 'achv') renderAchv();
       achvNote('时刻表已加载：局段、运行时长、车站与区间线路已计入');
+      setTimeout(() => achvTtProgress(null), 1200);
     }).catch((e) => {
+      achvTtProgress(null);
       achvNote('时刻表加载失败：' + (e && e.message ? e.message : e));
+    }).then(() => {
+      achvTtLoading = false;
     });
   }
   function renderAchvProfile() {
@@ -10818,57 +10906,6 @@ canvas.wave {
   }
 
   if (achv) {
-    const impBtn = $('achv-import-btn');
-    if (impBtn) {
-      impBtn.addEventListener('click', () => {
-        const f = $('achv-file');
-        if (f) f.click();
-      });
-    }
-    const fileInput = $('achv-file');
-    if (fileInput) {
-      fileInput.addEventListener('change', (ev) => {
-        const f = ev.target.files && ev.target.files[0];
-        if (!f) return;
-        const reader = new FileReader();
-        reader.onload = () => { achvImportText(String(reader.result || '')); };
-        reader.onerror = () => achvNote('读取文件失败');
-        reader.readAsText(f);
-        ev.target.value = '';
-      });
-    }
-    const pasteBtn = $('achv-paste-btn');
-    if (pasteBtn) {
-      pasteBtn.addEventListener('click', () => {
-        const inp = $('achv-paste-input');
-        if (inp && inp.value.trim()) {
-          achvImportText(inp.value);
-          inp.value = '';
-        } else {
-          achvNote('先粘贴 LBJK-AC-1: 分享码或 JSON 文本');
-        }
-      });
-    }
-    const exportBtn = $('achv-export-btn');
-    if (exportBtn) exportBtn.addEventListener('click', achvDownload);
-    const copyBtn = $('achv-copy-code');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        copyText(achv.shareCode()).then(() => achvNote('分享码已复制（LBJK-AC-1:…），可粘贴到手机 App 导入'));
-      });
-    }
-    const refreshBtn = $('achv-refresh');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', () => {
-        achvNote('正在获取最新成就列表…');
-        loadAchvCatalog(true).then((ok) => {
-          loadAchvRail(true).then(() => {
-            if (state.tab === 'achv') renderAchv();
-            achvNote(ok ? '成就列表已更新' : '成就列表获取失败');
-          });
-        });
-      });
-    }
     const ttBtn = $('achv-load-tt');
     if (ttBtn) ttBtn.addEventListener('click', achvLoadTimetable);
     const search = $('achv-search');

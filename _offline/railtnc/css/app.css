@@ -869,7 +869,12 @@ canvas.wave {
 .achv-rec .r-sub .r-time { color: #059669; }
 .achv-rec.empty .r-val { color: var(--text-muted); }
 .achv-toolbar { display: flex; flex-direction: column; gap: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 8px; }
-.achv-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.achv-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.achv-tt-progress { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 140px; }
+.achv-tt-progress.hidden { display: none; }
+.achv-tt-progress .bar { flex: 1; height: 6px; border-radius: 99px; background: #e5e7eb; overflow: hidden; }
+.achv-tt-progress .bar > i { display: block; height: 100%; width: 0; background: #3b82f6; border-radius: 99px; transition: width .15s; }
+.achv-tt-progress > span { font-size: 11px; color: var(--text-secondary); min-width: 34px; text-align: right; }
 .achv-paste { display: flex; gap: 6px; }
 .achv-paste .achv-input { flex: 1; min-width: 0; }
 .achv-input { height: 32px; padding: 0 9px; border: 1px solid var(--border); border-radius: 7px; font-size: 12px; background: #f9fafb; outline: none; }

@@ -292,6 +292,36 @@ test('timetable adds bureau, run time, total km and adjacent stations by km', ()
   assert.ok(st.unlocks.tt_bureau_3 === undefined || st.unlocks.tt_bureau_3 > 0);
 });
 
+test('timetable station lines stay out of the routes collection', () => {
+  const info = {
+    no: 'D744', base: 'D744', meta: ['CR400AF', '高速动车组', '', '京局京段'], km: 500,
+    stations: [
+      { name: '广州南', line: '广珠城际', km: 0, arr: null, dep: 0 },
+      { name: '珠海', line: '广珠城际', km: 116, arr: 60, dep: null },
+    ],
+  };
+  const eng = makeEngine({ trainInfo: () => info });
+  const t = tdcsEntry({ id: 9, trainNo: 744, kmAbs: 50000 });
+  eng.onTdcs(t, t, true, true);
+  const st = eng.state();
+  assert.ok(st.sets.ttLines && st.sets.ttLines['广珠城际']);
+  assert.equal(st.sets.routes, undefined);
+  assert.equal(st.sets.railLines, undefined);
+});
+
+test('garbled LBJ route is rejected by the card snapshot', () => {
+  const eng = makeEngine();
+  const ent = Object.assign({}, lbjShort({ id: 9 }), {
+    hasDetail: true, model: 'HXD3D', modelCode: 242, reg: '24201893',
+    route: '成都孰]?', latDeg: 31.2, lonDeg: 121.4, pref: 'K', raw: [],
+  });
+  eng.onLbj(ent, ent, true, true);
+  const st = eng.state();
+  assert.equal(st.counters['count.lbj'], 1);
+  assert.equal(st.counters['lbj.detail'], undefined);
+  assert.equal(st.sets.routes, undefined);
+});
+
 test('collection sub-progress shows collected items, missing items and percent', () => {
   const eng = makeEngine();
   eng.onLbj(lbjDetail({ id: 1 }), null, true, true);

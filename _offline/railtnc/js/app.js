@@ -1123,19 +1123,69 @@
     });
   }
 
-  function ensureMapData() {
-    if (state.mapData) return state.mapData;
+  /* Online timetable tables: fetch with byte progress, then run the script
+   * from a Blob URL.  file:// keeps the plain <script> path (no XHR). */
+  function loadTimetableScript(src, onProgress) {
+    return new Promise((resolve, reject) => {
+      if (!globalThis.XMLHttpRequest || globalThis.location.protocol === 'file:') {
+        loadScript(src).then(resolve, reject);
+        return;
+      }
+      const xhr = new XMLHttpRequest();
+      xhr.open('GET', src, true);
+      xhr.onprogress = (ev) => {
+        if (!onProgress) return;
+        const guess = src.indexOf('routes.js') >= 0 ? 11000000 : 1100000;
+        const total = ev.lengthComputable && ev.total > 0 ? ev.total : guess;
+        onProgress(Math.min(0.99, ev.loaded / total));
+      };
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          reject(new Error('HTTP ' + xhr.status));
+          return;
+        }
+        const blob = new Blob([xhr.responseText], { type: 'text/javascript' });
+        const url = URL.createObjectURL(blob);
+        loadScript(url).then(() => {
+          URL.revokeObjectURL(url);
+          resolve();
+        }, (e) => {
+          URL.revokeObjectURL(url);
+          reject(e);
+        });
+      };
+      xhr.onerror = () => reject(new Error('数据加载失败'));
+      xhr.send();
+    });
+  }
+
+  function ensureMapData(onProgress) {
+    if (state.mapData && !onProgress) return state.mapData;
+    if (state.mapData && onProgress) {
+      return state.mapData.then(() => onProgress(1));
+    }
     state.mapData = (async () => {
-      if (globalThis.RailGeo && RailGeo.ready()) return;
+      if (globalThis.RailGeo && RailGeo.ready()) {
+        if (onProgress) onProgress(1);
+        return;
+      }
       /* Offline build: the tables ship inside the ZIP, nothing is fetched from
        * the network.  They are plain `window.ROUTE_DATA = {...}` scripts, so a
        * <script> tag works from file:// where fetch()/XHR would be blocked.
        * The online single-file build sets RAILTNC_DATA_BASE to the timetable
        * host, because a lone HTML file cannot carry the ~9.5 MB tables. */
       const base = globalThis.RAILTNC_DATA_BASE || 'data/';
-      await loadScript(base + 'routes.js');
-      try { await loadScript(base + 'meta.js'); }
-      catch (e) { /* the route table alone is enough */ }
+      if (globalThis.RAILTNC_DATA_BASE) {
+        await loadTimetableScript(base + 'routes.js', (p) => onProgress && onProgress(p * 0.9));
+        await loadTimetableScript(base + 'meta.js', (p) => onProgress && onProgress(0.9 + p * 0.1));
+      } else {
+        if (onProgress) onProgress(0.2);
+        await loadScript(base + 'routes.js');
+        if (onProgress) onProgress(0.8);
+        try { await loadScript(base + 'meta.js'); }
+        catch (e) { /* the route table alone is enough */ }
+        if (onProgress) onProgress(1);
+      }
     })().catch((e) => {
       state.mapData = null;
       throw e;
@@ -2235,15 +2285,33 @@
       loadAchvRail(false).then(() => { if (state.tab === 'achv') renderAchv(); });
     }
   }
+  let achvTtLoading = false;
+  function achvTtProgress(p, text) {
+    const wrap = $('achv-tt-progress');
+    const bar = $('achv-tt-bar');
+    const label = $('achv-tt-text');
+    const btn = $('achv-load-tt');
+    if (wrap) wrap.classList.toggle('hidden', p == null);
+    if (bar && p != null) bar.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%';
+    if (label) label.textContent = text || (p != null ? Math.round(p * 100) + '%' : '');
+    if (btn) btn.textContent = p == null ? '加载时刻表补全' : '加载中…';
+  }
   function achvLoadTimetable() {
-    if (!achv) return;
+    if (!achv || achvTtLoading) return;
+    achvTtLoading = true;
     achvNote('正在加载时刻表数据（约 9.5 MB），完成后统计局段/运行时长/车站…');
-    ensureMapData().then(() => {
+    achvTtProgress(0, '0%');
+    ensureMapData((p) => achvTtProgress(p, Math.round(p * 100) + '%')).then(() => {
+      achvTtProgress(1, '100%');
       achv.ensureTimetable(state.lbjStore.entries, state.tdcsStore.entries);
       if (state.tab === 'achv') renderAchv();
       achvNote('时刻表已加载：局段、运行时长、车站与区间线路已计入');
+      setTimeout(() => achvTtProgress(null), 1200);
     }).catch((e) => {
+      achvTtProgress(null);
       achvNote('时刻表加载失败：' + (e && e.message ? e.message : e));
+    }).then(() => {
+      achvTtLoading = false;
     });
   }
   function renderAchvProfile() {
@@ -2663,57 +2731,6 @@
   }
 
   if (achv) {
-    const impBtn = $('achv-import-btn');
-    if (impBtn) {
-      impBtn.addEventListener('click', () => {
-        const f = $('achv-file');
-        if (f) f.click();
-      });
-    }
-    const fileInput = $('achv-file');
-    if (fileInput) {
-      fileInput.addEventListener('change', (ev) => {
-        const f = ev.target.files && ev.target.files[0];
-        if (!f) return;
-        const reader = new FileReader();
-        reader.onload = () => { achvImportText(String(reader.result || '')); };
-        reader.onerror = () => achvNote('读取文件失败');
-        reader.readAsText(f);
-        ev.target.value = '';
-      });
-    }
-    const pasteBtn = $('achv-paste-btn');
-    if (pasteBtn) {
-      pasteBtn.addEventListener('click', () => {
-        const inp = $('achv-paste-input');
-        if (inp && inp.value.trim()) {
-          achvImportText(inp.value);
-          inp.value = '';
-        } else {
-          achvNote('先粘贴 LBJK-AC-1: 分享码或 JSON 文本');
-        }
-      });
-    }
-    const exportBtn = $('achv-export-btn');
-    if (exportBtn) exportBtn.addEventListener('click', achvDownload);
-    const copyBtn = $('achv-copy-code');
-    if (copyBtn) {
-      copyBtn.addEventListener('click', () => {
-        copyText(achv.shareCode()).then(() => achvNote('分享码已复制（LBJK-AC-1:…），可粘贴到手机 App 导入'));
-      });
-    }
-    const refreshBtn = $('achv-refresh');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', () => {
-        achvNote('正在获取最新成就列表…');
-        loadAchvCatalog(true).then((ok) => {
-          loadAchvRail(true).then(() => {
-            if (state.tab === 'achv') renderAchv();
-            achvNote(ok ? '成就列表已更新' : '成就列表获取失败');
-          });
-        });
-      });
-    }
     const ttBtn = $('achv-load-tt');
     if (ttBtn) ttBtn.addEventListener('click', achvLoadTimetable);
     const search = $('achv-search');
