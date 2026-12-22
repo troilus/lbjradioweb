@@ -2,7 +2,7 @@
  *
  * Same data as the Android app:
  *   - catalog: https://lbj.xanyi.eu.org/archive/achievements.json (rev 6, 318 items)
- *   - state:   { model: 4, owner, name, counters, sets, hours, days, unlocks,
+ *   - state:   { model: 5, owner, name, counters, sets, hours, days, unlocks,
  *                hits, tallies, tallyFirst, witnesses, ... } (same JSON shape as
  *                achievements_state.json, so export/import works both ways)
  *   - share code: "LBJK-AC-1:" + base64(utf8(json))
@@ -299,20 +299,27 @@
         let base = n.replace(/[（）()·_\-[\]?]/g, '').replace(/[A-Za-z]+$/, '');
         if (base && index[base]) return { lines: index[base].slice(), key: base, fuzzy: true };
         if (!base) base = n;
-        let best = null;
-        let bestD = 99;
-        let bestKey = '';
+        const candidates = [];
         for (const k of Object.keys(index)) {
           if (Math.abs(k.length - base.length) > 2) continue;
           const d = editDistance(k, base);
           const limit = base.length >= 5 ? 2 : 1;
-          if (d > limit) continue;
-          if (d < bestD) { best = index[k]; bestD = d; bestKey = k; }
-          else if (d === bestD) best = null;
+          if (d <= limit) candidates.push({ d, k });
         }
-        return best
-          ? { lines: best.slice(), key: bestKey, fuzzy: true }
-          : { lines: [], key: n, fuzzy: false };
+        if (!candidates.length) return { lines: [], key: n, fuzzy: false };
+        const prefix = candidates.filter((c) => base.startsWith(c.k) || c.k.startsWith(base));
+        let pick;
+        if (prefix.length) {
+          prefix.sort((a, b) => (a.k.length - b.k.length) || (a.d - b.d) ||
+            a.k.localeCompare(b.k));
+          pick = prefix[0];
+        } else {
+          candidates.sort((a, b) => (a.d - b.d) ||
+            (Math.abs(a.k.length - base.length) - Math.abs(b.k.length - base.length)) ||
+            (a.k.length - b.k.length) || a.k.localeCompare(b.k));
+          pick = candidates[0];
+        }
+        return { lines: index[pick.k].slice(), key: pick.k, fuzzy: true };
       },
     };
   }
@@ -321,7 +328,7 @@
 
   function emptyState() {
     return {
-      schema: 1, model: 4, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
+      schema: 1, model: 5, owner: '', name: '', updatedAt: 0, backfilled: false, timetableVersion: '',
       counters: {}, sets: {}, hours: 0, days: {}, unlocks: {},
       tallies: {}, tallyFirst: {}, hits: {}, witnesses: {},
     };
@@ -398,7 +405,7 @@
       witnesses[id] = st.witnesses[id].map((w) => ({ t: w.t, s: w.s }));
     }
     return {
-      kind: 'lbj-achievements', schema: 1, model: 4, owner: st.owner, name: st.name,
+      kind: 'lbj-achievements', schema: 1, model: 5, owner: st.owner, name: st.name,
       updatedAt: st.updatedAt, backfilled: st.backfilled,
       timetableVersion: st.timetableVersion || '',
       counters: Object.assign({}, st.counters), sets, hours: st.hours,
@@ -762,23 +769,25 @@
     const onChange = opts.onChange || null;
 
     let st = emptyState();
+    let routeSanitizePending = false;
     if (opts.state) st = normState(opts.state);
     else if (storage) {
       try {
         const raw = storage.getItem(key);
         if (raw) {
           const obj = JSON.parse(raw);
-          const oldModel = !obj || Number(obj.model) !== 4;
+          const storedModel = Number(obj && obj.model) || 0;
           st = normState(obj);
-          /* One-time upgrade from the old per-page/per-frame stats: keep the
-           * profile, drop the counters and let backfill rebuild them from the
-           * merged cards. */
-          if (oldModel) {
+          /* Older per-page stats must be rebuilt; model 4 only needs the
+           * polluted route/line sets cleaned, not all counters reset. */
+          if (storedModel < 4) {
             const owner = st.owner;
             const name = st.name;
             st = emptyState();
             st.owner = owner;
             st.name = name;
+          } else if (storedModel !== 5) {
+            routeSanitizePending = true;
           }
         }
       } catch (e) { /* corrupt: start fresh */ }
@@ -806,10 +815,96 @@
       return true;
     }
 
+    function sanitizeRouteStats() {
+      if (!rail) return false;
+      const names = new Set([
+        ...Object.keys(st.sets.routes || {}),
+        ...Object.keys(st.sets.lbjRoutes || {}),
+        ...Object.keys(st.sets.unmatchedRoutes || {}),
+      ]);
+      const oldTally = st.tallies.routes || {};
+      const oldLbjTally = st.tallies.lbjRoutes || {};
+      const oldFirst = st.tallyFirst.routes || {};
+      const canonical = new Map();
+      const unmatched = new Map();
+      for (const name of names) {
+        const count = Math.max(oldTally[name] || 0, oldLbjTally[name] || 0, 1);
+        const first = oldFirst[name] || 0;
+        const res = rail.resolve(name);
+        if (res.lines.length) {
+          const key = res.lines[0].name;
+          const prev = canonical.get(key) || { count: 0, first: 0, lines: res.lines };
+          prev.count = Math.max(prev.count, count);
+          if (first > 0 && (!prev.first || first < prev.first)) prev.first = first;
+          canonical.set(key, prev);
+        } else if (routeOk(name)) {
+          const prev = unmatched.get(name) || { count: 0, first: 0 };
+          prev.count = Math.max(prev.count, count);
+          if (first > 0 && (!prev.first || first < prev.first)) prev.first = first;
+          unmatched.set(name, prev);
+        }
+      }
+      for (const k of ['routes', 'lbjRoutes', 'unmatchedRoutes', 'railLines',
+        'railGroups', 'railTrunk', 'railHsr', 'railLocal']) {
+        delete st.sets[k];
+        if (st.tallies) delete st.tallies[k];
+        if (st.tallyFirst) delete st.tallyFirst[k];
+      }
+      for (const [name, info] of canonical) {
+        st.sets.routes = st.sets.routes || {};
+        st.sets.routes[name] = 1;
+        st.sets.lbjRoutes = st.sets.lbjRoutes || {};
+        st.sets.lbjRoutes[name] = 1;
+        st.tallies.routes = st.tallies.routes || {};
+        st.tallies.routes[name] = info.count;
+        if (info.first > 0) {
+          st.tallyFirst.routes = st.tallyFirst.routes || {};
+          st.tallyFirst.routes[name] = info.first;
+        }
+        for (const line of info.lines) {
+          st.sets.railLines = st.sets.railLines || {};
+          st.sets.railLines[line.no] = 1;
+          st.tallies.railLines = st.tallies.railLines || {};
+          st.tallies.railLines[line.no] = (st.tallies.railLines[line.no] || 0) + 1;
+          st.sets.railGroups = st.sets.railGroups || {};
+          st.sets.railGroups[line.group] = 1;
+          const bucket = line.group === 'trunk' ? 'railTrunk'
+            : line.group === 'hsr' ? 'railHsr' : 'railLocal';
+          st.sets[bucket] = st.sets[bucket] || {};
+          st.sets[bucket][line.no] = 1;
+          st.tallies[bucket] = st.tallies[bucket] || {};
+          st.tallies[bucket][line.no] = (st.tallies[bucket][line.no] || 0) + 1;
+        }
+      }
+      for (const [name, info] of unmatched) {
+        st.sets.unmatchedRoutes = st.sets.unmatchedRoutes || {};
+        st.sets.unmatchedRoutes[name] = 1;
+        st.tallies.unmatchedRoutes = st.tallies.unmatchedRoutes || {};
+        st.tallies.unmatchedRoutes[name] = info.count;
+      }
+      for (const id of Object.keys(st.unlocks)) {
+        if (id.indexOf('line_') === 0 || id.indexOf('collect_routes_') === 0) {
+          delete st.unlocks[id];
+        }
+      }
+      for (const id of Object.keys(st.hits)) {
+        if (id.indexOf('line_') === 0 || id.indexOf('collect_routes_') === 0) {
+          delete st.hits[id];
+        }
+      }
+      return true;
+    }
+
     function setRailLines(input) {
       const parsed = buildRailCatalog(input);
       if (!parsed) return false;
       rail = parsed;
+      if (routeSanitizePending) {
+        routeSanitizePending = false;
+        sanitizeRouteStats();
+        evaluate(false);
+        scheduleSave();
+      }
       return true;
     }
 
@@ -1976,6 +2071,7 @@
       st.backfilled = true;
       st.updatedAt = Date.now();
       namedDirty = true;
+      sanitizeRouteStats();
       const newly = evaluate(false);
       flush();
       if (onChange) onChange();

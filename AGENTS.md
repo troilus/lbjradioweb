@@ -102,6 +102,9 @@
   但名字像真实线路的进 `unmatchedRoutes`，不计入 `routes`/线路图鉴成就；状态升
   `model: 4` 重建一次。网页成就页去掉用户名，恢复成就导入/导出，并增加 LBJ/TDCS
   卡片记录导入/导出（`lbj-cards` JSON，只合并不覆盖；导入后同步成就统计）。
+  1.1.10：线路容错匹配平局修正（优先前缀/最短规范名，`京沪闲`/`京沪限`→京沪，
+  `津山嫌（`/`津山线e`/`津山闲`→津山）；状态升 `model: 5`，旧 model 4 只做线路
+  集合清理（保留其他统计），导入旧成就数据时同样重新解析线路并清除旧线路类解锁。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
