@@ -71,7 +71,7 @@ test('K10 bootloader packets use CRC16/X25 and the 120 KiB padded region', () =>
   const fs = require('node:fs');
   const path = require('node:path');
   const k10 = new Uint8Array(fs.readFileSync(
-    path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.1.bin')));
+    path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.2.bin')));
   const prepared = serial.prepareK10Firmware(k10);
   assert.equal(prepared.image.length, serial.K10_APP_SIZE);
   assert.equal(prepared.totalBlocks, 480);

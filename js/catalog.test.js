@@ -24,10 +24,10 @@ test('parseFirmwareName keeps a -test suffix for the label', () => {
 test('parseFirmwareName humanizes F4HWN and Quansheng prefixes', () => {
   assert.equal(catalog.parseFirmwareName('f4hwn.fusion.v5.5.0.bin').label, 'F4HWN Fusion');
   assert.equal(catalog.parseFirmwareName('quansheng.k1.v7.03.01.bin').label, 'Quansheng K1');
-  const k10 = catalog.parseFirmwareName('k10.railradio.v0.0.1.bin');
+  const k10 = catalog.parseFirmwareName('k10.railradio.v0.0.2.bin');
   assert.equal(k10.base, 'k10.railradio');
   assert.equal(k10.label, 'K10 RailRadio');
-  assert.equal(k10.version, '0.0.1');
+  assert.equal(k10.version, '0.0.2');
   assert.equal(k10.group, 'k10 railradio');
 });
 

@@ -356,7 +356,9 @@ commit，固件按 CRC32 校验并带恢复日志；K1 的 0x051B/0x051D 512 B �
 K10 固件刷写走 `js/serial.js` 的 K10 工厂 bootloader（`0x02c0` beacon、`0x02d8`
 unlock、`0x02c1` write、`0x02c2` ack，CRC16/X25，appBase `0x08002000`，120 KiB
 补 `0xFF` 到 480×256 B），`view-flash.js` 先用 `detectBootloader()` 区分 K1/K10。
-`archive/k10.railradio.v0.0.1.bin` 是 0.0.1 发布镜像；固件目录缓存键 `firmware.v3`。
+`archive/k10.railradio.v0.0.2.bin` 是 0.0.2 发布镜像（0.0.1 用旧 CMakeCache 构建，没有编入
+DW_MAINONLY/RAILPUSH，已撤下）；固件目录缓存键 `firmware.v4`。K10 固件用 WSL GCC 13
+（`PATH=/tmp/armwrap13:$PATH cmake --preset RailRadio`）构建，改 preset 后必须重新 configure。
 K10 信道编辑器复用 1024 条 0x051B/0x051D EEPROM，但调制只有 FM/AM/USB/BYP/RAW/
 LBJ/TDC，且隐藏扫描列表列（保留属性位）。
 
