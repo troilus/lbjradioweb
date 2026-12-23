@@ -1082,7 +1082,7 @@
                     </header>
                     <div class="slots-actions">
                         <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
-                        <button type="button" class="btn" id="k10appsInstallBtn">安装 RAILRX 0.0.1</button>
+                        <button type="button" class="btn" id="k10appsInstallBtn">安装 RAILRX 0.0.2</button>
                         <button type="button" class="btn danger" id="k10appsEraseBtn">删除 RAILRX</button>
                     </div>
                     <p id="k10appsMeta" class="tab-description"></p>
@@ -1380,7 +1380,7 @@
                     <li>按 <code>3</code> 切到 TDCS 模式，自动调到 TDCS 接收频率；再按 <code>3</code> 切回 LBJ。</li>
                 </ul>
                 <h3>屏幕</h3>
-<pre>LBJ              3/6      ← 当前模式 / 历史位置（第 3 条，共 6 条）
+<pre>LBJ              1/2      ← 当前模式 / 历史位置（第 1 条，共 2 条）
 K412 D                    ← 车次 + 方向（U = 上行，D = 下行）
 SPD 87 KM 344.7           ← 速度 km/h + 公里标（0.1 km）
 MODEL 239                 ← 机型代码
@@ -1395,8 +1395,9 @@ MODEL 239                 ← 机型代码
                     <tr><th>键</th><th>作用</th></tr>
                     <tr><td><code>1</code></td><td>开关扬声器</td></tr>
                     <tr><td><code>3</code></td><td>切换 LBJ / TDCS（同时自动切频率）</td></tr>
-                    <tr><td><code>4</code></td><td>进入历史（最近 6 条，新→旧）</td></tr>
+                    <tr><td><code>4</code></td><td>进入历史（最近 2 条，新→旧）</td></tr>
                     <tr><td>UP / DOWN</td><td>在历史里翻看</td></tr>
+                    <tr><td><code>6</code> / <code>9</code></td><td>TDCS 字段翻页（3 页：车次/机型/公里/速度；总重/计长/辆数/车站/区段/交路；司机/状态/信号/种类/本补）</td></tr>
                     <tr><td>EXIT</td><td>历史里回主页；主页退出 App</td></tr>
                 </table>
                 <h3>常见情况</h3>

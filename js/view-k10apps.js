@@ -29,8 +29,8 @@
     const tableBody = document.getElementById("k10appsTableBody");
 
     const APP_NAME = "RAILRX";
-    const APP_FILE = "RAILRX.v0.0.1.app";
-    const APP_VER = "0.0.1";
+    const APP_FILE = "RAILRX.v0.0.2.app";
+    const APP_VER = "0.0.2";
 
     // uv-k10pro-firmware-custom App/apps/app_overlay.h
     const POOL = {
