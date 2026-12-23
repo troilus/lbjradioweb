@@ -47,3 +47,37 @@ test('calibrationOffset keeps 0x1E00 for older or unknown firmware', () => {
   assert.equal(serial.calibrationOffset(''), 0x1E00);
   assert.equal(serial.calibrationOffset(undefined), 0x1E00);
 });
+
+test('K10 calibration protocol constants match the firmware', () => {
+  assert.equal(serial.K10_CAL_BASE, 0x20000);
+  assert.equal(serial.K10_CAL_SIZE, 0x1000);
+  assert.equal(serial.K10_CAL_CHUNK, 0x80);
+  assert.equal(serial.MSG_K10_CAL_INFO, 0x0770);
+  assert.equal(serial.MSG_K10_CAL_READ, 0x0772);
+  assert.equal(serial.MSG_K10_CAL_BEGIN, 0x0774);
+  assert.equal(serial.MSG_K10_CAL_WRITE, 0x0776);
+  assert.equal(serial.MSG_K10_CAL_COMMIT, 0x0778);
+  assert.equal(serial.crc32(Uint8Array.of(0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39)), 0xCBF43926);
+});
+
+test('K10 bootloader packets use CRC16/X25 and the 120 KiB padded region', () => {
+  assert.equal(serial.crc16X25(Uint8Array.of(0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39)), 0x906E);
+  const packet = serial.encodeK10Packet(serial.createMessage(0x02D8, 4));
+  assert.equal(packet[0], 0xAB);
+  assert.equal(packet[1], 0xCD);
+  assert.equal(packet[packet.length - 2], 0xDC);
+  assert.equal(packet[packet.length - 1], 0xBA);
+
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const k10 = new Uint8Array(fs.readFileSync(
+    path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.1.bin')));
+  const prepared = serial.prepareK10Firmware(k10);
+  assert.equal(prepared.image.length, serial.K10_APP_SIZE);
+  assert.equal(prepared.totalBlocks, 480);
+  assert.equal(prepared.image[prepared.originalLength], 0xFF);
+
+  const k1 = new Uint8Array(fs.readFileSync(
+    path.join(__dirname, '..', 'archive', 'LBJRADIO-cn.v5.6.21.bin')));
+  assert.throws(() => serial.prepareK10Firmware(k1), /not linked for the UV-K10 Pro/);
+});

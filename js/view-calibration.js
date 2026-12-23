@@ -28,11 +28,12 @@
     const fieldsEl = document.getElementById("calibFields");
 
     let dumpUrl = null;
-    let calibration = null;      // Uint8Array (512 bytes)
+    let calibration = null;      // Uint8Array (512 B K1 or 4096 B K10 RFPARA)
     let calibrationName = "";
+    let calibrationKind = "k1";
     // K1/K5V3 keeps the block at 0x010000 and the host sees it at 0xB000
-    // (App/driver/eeprom_compat.c). A dump replaces this with the offset the
-    // device actually reported; a file loaded later is labelled with it.
+    // (App/driver/eeprom_compat.c). K10 exposes its 4 KiB RFPARA sector at
+    // 0x020000 through the dedicated 0x0770..0x0779 protocol.
     let calibrationBase = 0xB000;
 
     // ---- Tabs ---------------------------------------------------------------
@@ -69,12 +70,18 @@
         calibration = bytes;
         calibrationName = name || "";
         const hasFile = Boolean(bytes);
+        if (bytes) {
+            calibrationKind = bytes.length === serial.K10_CAL_SIZE ? "k10" : "k1";
+            calibrationBase = calibrationKind === "k10" ? serial.K10_CAL_BASE : 0xB000;
+        }
         if (fileName) {
             fileName.textContent = hasFile ? calibrationName : t("fileNoFile");
             fileName.classList.toggle("has-file", hasFile);
         }
         if (fileLabel) fileLabel.classList.toggle("has-file", hasFile);
-        if (fields) fields.render(fieldsEl, bytes, { base: calibrationBase, kind: "k1", t });
+        if (fields) fields.render(fieldsEl, bytes, {
+            base: calibrationBase, kind: calibrationKind, t
+        });
         updateButtons();
     }
 
@@ -102,7 +109,7 @@
             const reader = new FileReader();
             reader.onload = ev => {
                 const bytes = new Uint8Array(ev.target.result);
-                if (bytes.length !== serial.CALIB_SIZE) {
+                if (bytes.length !== serial.CALIB_SIZE && bytes.length !== serial.K10_CAL_SIZE) {
                     clearCalibrationFile();
                     ui.log(t("calibInvalidSize", bytes.length), "error");
                     return;
@@ -147,7 +154,12 @@
     async function readDevice() {
         const device = await serial.requestDeviceInfo();
         ui.log(t("deviceDetected"), "success");
-        return { timestamp: device.timestamp, offset: serial.calibrationOffset(device.name) };
+        const isK10 = Boolean(device.isK10);
+        return {
+            timestamp: device.timestamp,
+            isK10,
+            offset: isK10 ? serial.K10_CAL_BASE : serial.calibrationOffset(device.name)
+        };
     }
 
     function setProgress(ratio) {
@@ -165,20 +177,23 @@
 
         try {
             await connectIfNeeded();
-            const { timestamp, offset } = await readDevice();
+            const { timestamp, offset, isK10 } = await readDevice();
             ui.log(t("dumpingData"), "info");
             ui.log(t("readingEeprom", hexOffset(offset)), "info");
 
-            const image = await serial.readCalibration(timestamp, offset, setProgress);
+            const image = isK10
+                ? await serial.readK10Calibration(timestamp, setProgress)
+                : await serial.readCalibration(timestamp, offset, setProgress);
+            calibrationKind = isK10 ? "k10" : "k1";
             calibrationBase = offset;
-            if (fields) fields.render(fieldsEl, image, { base: offset, kind: "k1", t });
+            if (fields) fields.render(fieldsEl, image, { base: offset, kind: calibrationKind, t });
 
             ui.updateProgress(100);
             if (dumpUrl) URL.revokeObjectURL(dumpUrl);
             dumpUrl = URL.createObjectURL(new Blob([image], { type: "application/octet-stream" }));
             if (dumpLink) {
                 dumpLink.href = dumpUrl;
-                dumpLink.download = "calibration.dat";
+                dumpLink.download = isK10 ? "uv-k10pro-calibration.dat" : "calibration.dat";
             }
             if (dumpDownload) dumpDownload.style.display = "flex";
 
@@ -217,11 +232,19 @@
 
         try {
             await connectIfNeeded();
-            const { timestamp, offset } = await readDevice();
+            const { timestamp, offset, isK10 } = await readDevice();
+            const expectedSize = isK10 ? serial.K10_CAL_SIZE : serial.CALIB_SIZE;
+            if (image.length !== expectedSize) {
+                throw new Error(`Calibration image must be ${expectedSize} bytes for this radio (got ${image.length}).`);
+            }
             ui.log(t("restoringData"), "info");
             ui.log(t("writingEeprom", hexOffset(offset)), "info");
 
-            await serial.writeCalibration(image, timestamp, offset, setProgress);
+            if (isK10) {
+                await serial.writeK10Calibration(image, timestamp, setProgress);
+            } else {
+                await serial.writeCalibration(image, timestamp, offset, setProgress);
+            }
 
             ui.updateProgress(100);
             ui.log(t("restoreComplete"), "success");

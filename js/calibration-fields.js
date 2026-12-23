@@ -108,8 +108,49 @@
 
     const DEVICE_LABEL = {
         k1: { name: "K1 / K5V3", base: 0xB000, physical: 0x010000 },
-        k5: { name: "K5/K6 V1", base: 0x1E00, physical: null }
+        k5: { name: "K5/K6 V1", base: 0x1E00, physical: null },
+        k10: { name: "UV-K10 Pro", base: 0x20000, physical: 0x20000 }
     };
+
+    // UV-K10 Pro RFPARA: one complete 4 KiB erase sector at 0x020000.
+    // The per-band tables start at +0x000 (squelch: 7 x 12 i16) and +0x0A8
+    // (TX power: 7 x 16 u8); the calibration block begins at +0x118.
+    const K10_CAL_SIZE = 0x1000;
+    const K10_FIELDS = [
+        { off: 0x000, key: "squelchTable", type: "i16table", rows: 7, cols: 12,
+          name: "squelch[7][12]", label: "清噪阈值表（7 频段×12）",
+          meaning: "每频段 12 个 i16（开/关 RSSI 与噪声阈值）；空白时为 FF。" },
+        { off: 0x0A8, key: "powerTable", type: "u8table", rows: 7, cols: 16,
+          name: "txPower[7][16]", label: "发射功率表（7 频段×16）",
+          meaning: "每频段 16 字节功率校准；空白时为 FF。" },
+        { off: 0x118, key: "batteryCal", type: "u16dec", count: 6,
+          name: "batteryCal[6]", label: "电池电压校准",
+          meaning: "6 个原始 ADC 阈值（12 位），显示电压 = 均值 ×760 / cal[3]（5 mV）。" },
+        { off: 0x128, key: "rssiTrimA", type: "u16dec", count: 12,
+          name: "rssiTrimA[12]", label: "RSSI 校准 A（每频段）",
+          meaning: "校准块 +0x10 起的 12 个 u16。" },
+        { off: 0x140, key: "rssiTrimB", type: "u16dec", count: 12,
+          name: "rssiTrimB[12]", label: "RSSI 校准 B（每频段）",
+          meaning: "校准块 +0x28 起的 12 个 u16。" },
+        { off: 0x158, key: "micLevel", type: "u8dec", count: 5,
+          name: "micLevel[5]", label: "麦克风增益（5 档）",
+          meaning: "MIC 0..4 写入 REG_7D 低 6 位；>0x1F 按 0x0F。" },
+        { off: 0x160, key: "xtalFreqLow", type: "i16",
+          name: "xtalFreqLow", label: "晶振校准",
+          meaning: "XTAL 微调（-1000..+1000），FFFF 表示未校准。" },
+        { off: 0x162, key: "k10Reserved1", type: "u16",
+          name: "reserved", label: "保留",
+          meaning: "厂商未使用。" },
+        { off: 0x164, key: "k10Reserved2", type: "u16",
+          name: "reserved", label: "保留",
+          meaning: "厂商未使用。" },
+        { off: 0x166, key: "volumeGain", type: "u8",
+          name: "volumeGain", label: "AF 增益-2",
+          meaning: "RX AF Gain-2，0..63，0.5 dB/级；与 DAC 增益一起构成监听增益。" },
+        { off: 0x167, key: "dacGain", type: "u8",
+          name: "dacGain", label: "AF DAC 增益",
+          meaning: "AF DAC Gain，0..15，约 2 dB/级。" }
+    ];
 
     // ---- 基础读取 -----------------------------------------------------------
 
@@ -160,7 +201,7 @@
     function decodeField(bytes, field, base, kind) {
         const off = field.off;
         const abs = base + off;
-        const used = field.devices.indexOf(kind) >= 0;
+        const used = !field.devices || field.devices.indexOf(kind) >= 0;
         let raw = "";
         let value = "";
         let out = false;
@@ -211,6 +252,43 @@
                 value = blank ? "（空）" : parts.join(", ");
                 break;
             }
+            case "i16table": {
+                const width = field.cols * 2;
+                const blank = allFF(bytes, off, field.rows * width);
+                raw = blank ? "FF…" : "";
+                if (blank) {
+                    value = "（空）";
+                } else {
+                    const rows = [];
+                    for (let r = 0; r < field.rows; r++) {
+                        const cells = [];
+                        for (let c = 0; c < field.cols; c++) {
+                            cells.push(String(readI16(bytes, off + r * width + c * 2)));
+                        }
+                        rows.push(`B${r}: ${cells.join("/")}`);
+                    }
+                    value = rows.join("; ");
+                }
+                break;
+            }
+            case "u8table": {
+                const blank = allFF(bytes, off, field.rows * field.cols);
+                raw = blank ? "FF…" : "";
+                if (blank) {
+                    value = "（空）";
+                } else {
+                    const rows = [];
+                    for (let r = 0; r < field.rows; r++) {
+                        const cells = [];
+                        for (let c = 0; c < field.cols; c++) {
+                            cells.push(bytes[off + r * field.cols + c].toString(16).padStart(2, "0").toUpperCase());
+                        }
+                        rows.push(`B${r}: ${cells.join(" ")}`);
+                    }
+                    value = rows.join("; ");
+                }
+                break;
+            }
             default:
                 value = "?";
         }
@@ -231,6 +309,20 @@
     }
 
     function decode(bytes, base, kind) {
+        if (kind === "k10" || (!kind && bytes && bytes.length === K10_CAL_SIZE)) {
+            const blockBase = Number.isFinite(base) ? base : DEVICE_LABEL.k10.base;
+            const fields = K10_FIELDS.map(field => decodeField(bytes, field, blockBase, "k10"));
+            const vol = bytes[0x166];
+            const dac = bytes[0x167];
+            return {
+                base: blockBase,
+                kind: "k10",
+                device: DEVICE_LABEL.k10,
+                blank: isBlank(bytes),
+                fields,
+                afGain: afGain(vol, dac)
+            };
+        }
         const device = kind === "k5" ? "k5" : "k1";
         const blockBase = Number.isFinite(base) ? base : DEVICE_LABEL[device].base;
         const fields = FIELDS.map(field => decodeField(bytes, field, blockBase, device));
@@ -257,16 +349,18 @@
 
     function render(container, bytes, options) {
         if (!container) return;
-        if (!bytes || bytes.length !== CALIB_SIZE) {
+        const opts = options || {};
+        const kind = opts.kind || (bytes && bytes.length === K10_CAL_SIZE ? "k10" : "k1");
+        const expected = kind === "k10" ? K10_CAL_SIZE : CALIB_SIZE;
+        if (!bytes || bytes.length !== expected) {
             container.hidden = true;
             container.innerHTML = "";
             return;
         }
 
-        const opts = options || {};
         const t = opts.t || (key => key);
-        const data = decode(bytes, opts.base, opts.kind);
-        const end = data.base + CALIB_SIZE - 1;
+        const data = decode(bytes, opts.base, kind);
+        const end = data.base + expected - 1;
 
         const rows = data.fields.map(field => {
             const classes = [
@@ -312,7 +406,9 @@
 
     return {
         CALIB_SIZE,
+        K10_CAL_SIZE,
         FIELDS,
+        K10_FIELDS,
         DEVICE_LABEL,
         afGain,
         db,

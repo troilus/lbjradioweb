@@ -42,6 +42,13 @@
     return map;
   }, {});
 
+  // UV-K10 Pro RailRadio has FM/AM/USB/BYP/RAW/LBJ/TDC and no KLW (value 7).
+  const MODULATIONS_K10 = MODULATIONS.filter(item => item.value <= 6);
+  const MODULATION_LABELS_K10 = MODULATIONS_K10.reduce((map, item) => {
+    map[item.value] = item.label;
+    return map;
+  }, {});
+
   // gStepFrequencyTable order, kept identical to the firmware.
   const STEP_NAMES = [
     '2.5k', '5k', '6.25k', '10k', '12.5k', '25k', '8.33k', '0.01k',
@@ -276,6 +283,8 @@
     ATTR_SIZE,
     MODULATIONS,
     MODULATION_LABELS,
+    MODULATIONS_K10,
+    MODULATION_LABELS_K10,
     STEP_NAMES,
     POWER_NAMES,
     DIRECTIONS,

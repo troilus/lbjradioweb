@@ -9,7 +9,7 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.28";
+    const VERSION = "0.29";
     const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "k10apps", "k10assets", "companion"];
 
     const serial = window.LBJSerial;
@@ -352,12 +352,16 @@
         const next = profiles.normalize(profile);
         deviceProfile = next;
         if (preferences) preferences.set(DEVICE_KEY, next);
+        document.body.setAttribute("data-device", next);
 
         deviceButtons.forEach(button => {
             const selected = button.dataset.device === next;
             button.setAttribute("aria-pressed", String(selected));
         });
         deviceItems.forEach(item => { item.hidden = !deviceVisible(item, next); });
+        window.dispatchEvent(new CustomEvent("uvtools:devicechange", {
+            detail: { profile: next }
+        }));
 
         if (options?.navigate && currentView && !routeVisible(currentView)) {
             navigate(firstVisibleRoute());
@@ -520,6 +524,7 @@
         navigate,
         onViewChange,
         currentView: () => currentView,
+        currentDevice: () => deviceProfile,
         applyRoute,
         confirm: confirmAction,
         iconButton,

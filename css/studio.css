@@ -154,6 +154,19 @@ body {
 }
 .nav-group { margin-bottom: 14px; }
 .nav-group-studio { margin-top: auto; margin-bottom: 8px; }
+/* K10 sidebar order: calibration, flash, fonts, channel editor, apps. */
+body[data-device="k10"] .sidebar .nav-group {
+    display: flex; flex-direction: column;
+}
+body[data-device="k10"] .sidebar .nav-group > * { order: 20; }
+body[data-device="k10"] .sidebar .nav-label { order: 0; }
+body[data-device="k10"] .nav-item[data-route="calibration"] { order: 1; }
+body[data-device="k10"] .nav-item[data-route="flash"] { order: 2; }
+body[data-device="k10"] .nav-item[data-route="k10assets"] { order: 3; }
+body[data-device="k10"] .nav-item[data-route="channels"] { order: 4; }
+body[data-device="k10"] .nav-item[data-route="k10apps"] { order: 5; }
+body[data-device="k10"] .nav-item[href="https://cr.xanyi.eu.org/"] { order: 6; }
+body[data-device="k10"] .nav-item[data-route="companion"] { order: 7; }
 .nav-label {
     padding: 0 12px 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
     text-transform: uppercase; color: var(--text-muted);

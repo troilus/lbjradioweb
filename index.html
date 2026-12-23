@@ -105,13 +105,13 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z"/><path d="M4 5.5v15"/><path d="M8 7h8M8 10.5h8M8 14h5"/></svg>
                 <span class="nav-item-label" data-i18n="studio_nav_guide">使用说明</span>
             </button>
-            <button class="nav-item" data-route="calibration" data-devices="k1v3"
+            <button class="nav-item" data-route="calibration" data-devices="k1v3 k10"
                     data-tool-view="calibration" data-name="Calibration backup"
                     data-section-i18n="studio_nav_calibration_backup">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>
                 <span class="nav-item-label" data-i18n="studio_nav_calibration_backup">Calibration backup</span>
             </button>
-            <button class="nav-item" data-route="flash" data-devices="k1v3"
+            <button class="nav-item" data-route="flash" data-devices="k1v3 k10"
                     data-tool-view="flash" data-name="Flash firmware"
                     data-section-i18n="studio_nav_flash">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 18v2h16v-2"/></svg>
@@ -135,7 +135,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></svg>
                 <span class="nav-item-label" data-i18n="studio_nav_apps">Apps</span>
             </button>
-            <button class="nav-item" data-route="channels" data-devices="k1v3"
+            <button class="nav-item" data-route="channels" data-devices="k1v3 k10"
                     data-tool-view="channels" data-name="Channel editor"
                     data-section-i18n="studio_nav_channels">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/><circle cx="16" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="10" cy="18" r="2" fill="currentColor" stroke="none"/></svg>
@@ -168,7 +168,7 @@
                     data-tool-view="k10assets" data-name="K10 fonts and tables"
                     data-section-i18n="studio_nav_font">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 9 5h2l5 15"/><path d="M6.5 14h7"/><path d="M17 9v11"/><path d="M14 12h6"/></svg>
-                <span class="nav-item-label" data-i18n="studio_nav_font">刷写字库、车次车型数据表</span>
+                <span class="nav-item-label">字库</span>
             </button>
             <button class="nav-item" data-route="companion" data-devices="k5v1 k1v3 k10"
                     data-tool-view="companion" data-name="LBJ Firmware Companion APP"
@@ -233,7 +233,7 @@
                                     <th data-i18n="channelColStep">Step</th>
                                     <th data-i18n="channelColOffset">Offset</th>
                                     <th data-i18n="channelColTone">Tone</th>
-                                    <th data-i18n="channelColScan">Scan</th>
+                                    <th class="channel-col-scan" data-i18n="channelColScan">Scan</th>
                                 </tr>
                             </thead>
                             <tbody id="channelRows"></tbody>
@@ -298,7 +298,7 @@
                                     <span data-i18n="channelFieldStep">Step</span>
                                     <select id="channelEditStep"></select>
                                 </label>
-                                <label class="channel-field">
+                                <label class="channel-field channel-field-scan">
                                     <span data-i18n="channelFieldScan">Scan list</span>
                                     <select id="channelEditScan"></select>
                                 </label>
@@ -1123,20 +1123,21 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
                     <header class="app-manager-heading">
                         <span class="app-manager-eyebrow">APP MANAGER</span>
                         <h2>应用</h2>
-                        <p class="tab-description">K10（F4HWN 8.0.0）只提供 RAILRX 一个应用。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
+                        <p class="tab-description">K10 应用：RAILRX（LBJ/TDCS 接收）与 GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
                     </header>
                     <div class="slots-actions">
                         <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
-                        <button type="button" class="btn" id="k10appsInstallBtn">安装 RAILRX 0.0.2</button>
-                        <button type="button" class="btn danger" id="k10appsEraseBtn">删除 RAILRX</button>
+                        <select id="k10appsInstallSelect" aria-label="选择要安装的应用"></select>
+                        <button type="button" class="btn" id="k10appsInstallBtn">安装所选应用</button>
                     </div>
                     <p id="k10appsMeta" class="tab-description"></p>
                     <div id="k10appsTableWrap" class="slots-table-wrap" hidden>
                         <table class="slots-table" id="k10appsTable">
-                            <thead><tr><th>#</th><th>应用</th><th>版本</th><th>大小</th><th>页</th></tr></thead>
+                            <thead><tr><th>#</th><th>应用</th><th>版本</th><th>大小</th><th>页</th><th>操作</th></tr></thead>
                             <tbody id="k10appsTableBody"></tbody>
                         </table>
                     </div>
+                    <p class="tab-description"><strong>GPSInfo 使用：</strong>仅适用于带 GNSS 的 UV-K10 Pro，先在电台菜单开启 GPS；在 Apps 菜单选择 GPSInfo 启动。位置页显示本地日期时间、纬度/经度/海拔和卫星数；按 <code>MENU</code> 或 <code>*</code> 切到天空图与各系统信号页，<code>UP</code>/<code>DOWN</code> 选择卫星，<code>EXIT</code> 逐级返回并退出。无 GNSS 时显示 <code>NO GNSS</code>。</p>
                 </section>
             </div>
 
@@ -1511,25 +1512,25 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
 <script src="js/studio-serial.js"></script>
 <script src="js/lbj-log.js"></script>
 <script src="js/radio-format.js"></script>
-<script src="js/font-image.js?v=0.28"></script>
-<script src="js/radio-tables.js?v=0.28"></script>
+<script src="js/font-image.js?v=0.29"></script>
+<script src="js/radio-tables.js?v=0.29"></script>
 <script src="js/channel-format.js"></script>
 <script src="js/catalog.js"></script>
 <script src="js/k5-firmware.js"></script>
-<script src="js/serial.js?v=0.28"></script>
-<script src="js/device-profiles.js?v=0.28"></script>
-<script src="js/ui.js?v=0.28"></script>
-<script src="js/calibration-fields.js"></script>
+<script src="js/serial.js?v=0.29"></script>
+<script src="js/device-profiles.js?v=0.29"></script>
+<script src="js/ui.js?v=0.29"></script>
+<script src="js/calibration-fields.js?v=0.29"></script>
 <script src="js/app.js"></script>
-<script src="js/view-flash.js"></script>
+<script src="js/view-flash.js?v=0.29"></script>
 <script src="js/view-font.js"></script>
 <script src="js/view-k5tdcs.js"></script>
 <script src="js/view-slots.js"></script>
 <script src="js/view-apps.js"></script>
-<script src="js/view-k10apps.js"></script>
-<script src="js/view-k10assets.js?v=0.28"></script>
-<script src="js/view-calibration.js"></script>
-<script src="js/view-channels.js"></script>
+<script src="js/view-k10apps.js?v=0.29"></script>
+<script src="js/view-k10assets.js?v=0.29"></script>
+<script src="js/view-calibration.js?v=0.29"></script>
+<script src="js/view-channels.js?v=0.29"></script>
 <script src="js/view-companion.js?v=2"></script>
 </body>
 </html>

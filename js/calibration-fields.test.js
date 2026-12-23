@@ -148,3 +148,30 @@ test('render hides itself for a missing or wrong-sized buffer', () => {
   fields.render(element, new Uint8Array(16), {});
   assert.equal(element.hidden, true);
 });
+
+test('a K10 RFPARA sector decodes at 0x20000', () => {
+  const bytes = new Uint8Array(4096).fill(0xFF);
+  const dv = new DataView(bytes.buffer);
+  [1500, 2240, 2373, 2468, 2602, 2800].forEach((v, i) => dv.setUint16(0x118 + i * 2, v, true));
+  [5, 10, 15, 20, 25].forEach((v, i) => { bytes[0x158 + i] = v; });
+  dv.setInt16(0x160, -1, true);
+  bytes[0x166] = 55;
+  bytes[0x167] = 14;
+  const decoded = fields.decode(bytes, 0x20000, 'k10');
+  assert.equal(decoded.kind, 'k10');
+  assert.equal(decoded.base, 0x20000);
+  assert.equal(decoded.blank, false);
+  assert.equal(byKey(decoded, 'batteryCal').abs, 0x20118);
+  assert.equal(byKey(decoded, 'batteryCal').value, '1500, 2240, 2373, 2468, 2602, 2800');
+  assert.equal(byKey(decoded, 'micLevel').value, '5, 10, 15, 20, 25');
+  assert.match(byKey(decoded, 'xtalFreqLow').value, /-1.*0xFFFF/);
+  assert.equal(byKey(decoded, 'volumeGain').abs, 0x20166);
+  assert.equal(decoded.afGain.total, 29.5);
+
+  const element = { hidden: true, innerHTML: "" };
+  const t = (key, ...values) => [key, ...values].join(" ");
+  fields.render(element, bytes, { base: 0x20000, kind: "k10", t });
+  assert.equal(element.hidden, false);
+  assert.match(element.innerHTML, /0x20166/);
+  assert.match(element.innerHTML, /UV-K10 Pro/);
+});

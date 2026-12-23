@@ -116,6 +116,12 @@ test('parseChannel combines record, name and attributes', () => {
   assert.equal(F.isValid(channel), true);
 });
 
+test('K10 RailRadio modulation list has LBJ/TDC but no KLW', () => {
+  assert.deepEqual(F.MODULATIONS_K10.map(item => item.label),
+    ['FM', 'AM', 'USB', 'BYP', 'RAW', 'LBJ', 'TDC']);
+  assert.equal(F.MODULATION_LABELS_K10[7], undefined);
+});
+
 test('isValid follows the firmware empty-slot marker', () => {
   const record = F.buildRecord({
     rxFreq: 14550000,

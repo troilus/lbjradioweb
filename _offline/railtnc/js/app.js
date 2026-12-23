@@ -40,6 +40,7 @@
     mapData: null,
     lastVer: '',
     fwVer: '',                      /* Version[] from the 0x0515 handshake   */
+    isK10: false,                   /* 0x0515 HardwareModel/CalibrationFormat */
     sessionTs: 0,                   /* timestamp sent in the last 0x0514      */
     pending: new Map(),             /* reply id -> {resolve,reject,timer}     */
     requestChain: Promise.resolve(),/* serialize VCP setting requests         */
@@ -569,7 +570,8 @@
         ver += String.fromCharCode(ch);
       }
       state.fwVer = ver.trim();
-      debugLog.note('握手 0x0515 “' + state.fwVer + '”');
+      state.isK10 = data.length >= 20 && data[18] === 2 && data[19] === 2;
+      debugLog.note('握手 0x0515 “' + state.fwVer + '”' + (state.isK10 ? '（UV-K10 Pro）' : ''));
       scheduleDebug();
       const usb = $('chip-usb');
       if (usb && state.link) {
@@ -1820,7 +1822,9 @@
 
   function linkLabel() {
     if (!state.link) return 'NO LINK';
-    if (state.link.kind !== 'ble') return 'USB';
+    if (state.link.kind !== 'ble') {
+      return (state.isK10 || /railradio/i.test(state.fwVer || '')) ? 'USB-C·K10' : 'USB';
+    }
     if (state.link.dialect === 'khead') return 'BLE·K头';
     if (state.link.dialect === 'k10') return 'BLE·K10';
     return 'BLE';
@@ -1869,6 +1873,7 @@
     state.link = link;
     state.encrypted = true;
     state.fwVer = '';
+    state.isK10 = false;
     makeParsers();
     state.report = false;
     state.reports = 0;
@@ -1928,6 +1933,7 @@
     state.pausedHidden = false;
     state.report = false;
     state.fwVer = '';
+    state.isK10 = false;
     state.legacy = null;
     state.vcp = null;
     state.parser = null;
@@ -2031,7 +2037,9 @@
 
       const ok = await handshake(900, true);
       if (!state.link) return;                /* disconnected during the handshake */
-      note(ok ? '已连接：电台解码，页面接收'
+      const k10 = state.isK10 || /railradio/i.test(state.fwVer || '');
+      note(ok ? ('已连接：电台解码，页面接收' +
+                 (k10 ? '（K10：在电台上把信道调制设为 LBJ/TDC；K头需关闭 GPS）' : ''))
                : '已连接（LBJ固件伴侣），等待电台数据...');
 
       await pump;

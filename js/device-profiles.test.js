@@ -8,12 +8,12 @@ const profiles = global.window.UVToolsDeviceProfiles;
 /* Mirrors the data-devices attributes of the 11 sidebar entries in index.html. */
 const NAV = [
     { route: "guide", devices: "k1v3" },
-    { route: "calibration", devices: "k1v3" },
-    { route: "flash", devices: "k1v3" },
+    { route: "calibration", devices: "k1v3 k10" },
+    { route: "flash", devices: "k1v3 k10" },
     { route: "font", devices: "k1v3" },
     { route: "slots", devices: "k1v3" },
     { route: "apps", devices: "k1v3" },
-    { route: "channels", devices: "k1v3" },
+    { route: "channels", devices: "k1v3 k10" },
     { route: "lbj-log", devices: "k1v3" },
     { route: "k5tdcs", devices: "k5v1" },
     { route: "k10apps", devices: "k10" },
@@ -41,13 +41,14 @@ test("K1 / K5 V3 sees everything but the V1 decode entry", () => {
     assert.equal(routes.includes("guide"), true);
 });
 
-test("K10 sees RAILRX apps, font/table assets, the train query and the companion APP", () => {
-    assert.deepEqual(shown("k10").map(item => item.route), ["k10apps", "k10assets", "", "companion"]);
+test("K10 sees calibration, flash, fonts, channels, apps, train query and companion", () => {
+    assert.deepEqual(shown("k10").map(item => item.route),
+        ["calibration", "flash", "channels", "k10apps", "k10assets", "", "companion"]);
 });
 
 test("first visible route lands on a page that exists for that model", () => {
     assert.equal(profiles.firstRoute(NAV, "k5v1"), "k5tdcs");
     assert.equal(profiles.firstRoute(NAV, "k1v3"), "guide");
-    assert.equal(profiles.firstRoute(NAV, "k10"), "k10apps");
+    assert.equal(profiles.firstRoute(NAV, "k10"), "calibration");
     assert.equal(profiles.firstRoute(NAV, "bogus"), "guide");
 });

@@ -38,7 +38,7 @@
   const CACHE_PREFIX = 'lbjtools.archive.';
   // v2: k5lbj v1.0.7 became a packed image, so every cached listing holds a
   // stale size for it and fetchBinary would reject the download.
-  const CACHE_FIRMWARE_KEY = CACHE_PREFIX + 'firmware.v2';
+  const CACHE_FIRMWARE_KEY = CACHE_PREFIX + 'firmware.v3';
   const CACHE_APPS_KEY = CACHE_PREFIX + 'apps';
   const RATE_LIMIT_KEY = CACHE_PREFIX + 'ratelimit';
 
@@ -100,6 +100,10 @@
     // UV-K5 TDCS+LBJ firmware: archive/k5lbj-v<version>.bin
     if (first === "k5lbj") {
       return "K5 LBJ";
+    }
+    // UV-K10 Pro RailRadio: archive/k10.railradio.v<version>.bin
+    if (first === "k10" && tokens[1] && tokens[1].toLowerCase() === "railradio") {
+      return "K10 RailRadio";
     }
     return text;
   }

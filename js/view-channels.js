@@ -63,6 +63,7 @@
     let sortKey = "num";
     let sortAsc = true;
     let editingIndex = -1;
+    let isK10 = Boolean(ui.currentDevice && ui.currentDevice() === "k10");
 
     // ---- Selects ------------------------------------------------------------
 
@@ -80,7 +81,8 @@
             { value: 1, label: t("channelDirectionPlus") },
             { value: 2, label: t("channelDirectionMinus") }
         ]);
-        fillSelect(editMod, F.MODULATIONS.map(item => ({ value: item.value, label: item.label })));
+        fillSelect(editMod, (isK10 ? F.MODULATIONS_K10 : F.MODULATIONS)
+            .map(item => ({ value: item.value, label: item.label })));
         fillSelect(editBw, [
             { value: 0, label: t("channelBandwidthWide") },
             { value: 1, label: t("channelBandwidthNarrow") }
@@ -169,13 +171,13 @@
             + `<td class="channel-actions">${edit}</td>`
             + `<td class="channel-freq">${valid ? F.formatFrequency(channel.rxFreq) : "-"}</td>`
             + `<td class="channel-name">${valid ? (ui.escapeHtml(channel.name) || "-") : "-"}</td>`
-            + `<td>${valid ? (F.MODULATION_LABELS[channel.modulation] || "?") : "-"}</td>`
+            + `<td>${valid ? ((isK10 ? F.MODULATION_LABELS_K10 : F.MODULATION_LABELS)[channel.modulation] || "?") : "-"}</td>`
             + `<td>${valid ? (F.POWER_NAMES[channel.outputPower] || "?") : "-"}</td>`
             + `<td>${valid ? (channel.bandwidth ? t("channelBandwidthNarrowShort") : t("channelBandwidthWideShort")) : "-"}</td>`
             + `<td>${valid ? (F.STEP_NAMES[channel.stepSetting] || "-") : "-"}</td>`
             + `<td>${valid ? offset : "-"}</td>`
             + `<td>${valid ? F.toneLabel(channel.rxCodeType, channel.rxCode) : "-"}</td>`
-            + `<td>${valid ? scanLabel(channel.scanlist) : "-"}</td>`
+            + `<td class="channel-col-scan-cell">${valid ? scanLabel(channel.scanlist) : "-"}</td>`
             + "</tr>";
     }
 
@@ -247,9 +249,16 @@
         }
     }
 
+    function applyProfile(k10) {
+        isK10 = Boolean(k10);
+        view.classList.toggle("k10-channels", isK10);
+        initSelects();
+    }
+
     async function readDevice() {
         const device = await serial.requestDeviceInfo();
         timestamp = device.timestamp;
+        if (typeof device.isK10 === "boolean") applyProfile(device.isK10);
         return device;
     }
 
@@ -440,7 +449,11 @@
         channel.bandwidth = Number(editBw?.value ?? 0);
         channel.outputPower = Number(editPower?.value ?? 1);
         channel.stepSetting = Number(editStep?.value ?? 4);
-        channel.scanlist = Number(editScan?.value ?? 0);
+        // RailRadio removed scan lists; keep the stored K10 attribute bits
+        // untouched when the hidden scan-list selector is not edited.
+        channel.scanlist = isK10
+            ? ((currentAttributeWord(channel.num) >> 8) & 0xFF)
+            : Number(editScan?.value ?? 0);
         channel.compander = Number(editCompander?.value ?? 0);
         channel.bcl = Boolean(editBcl?.checked);
         channel.txLock = Boolean(editTxLock?.checked);
@@ -656,6 +669,11 @@
     ui.onViewChange(detail => {
         if (detail.view !== "channels") closeEdit();
     });
+    window.addEventListener("uvtools:devicechange", event => {
+        const k10 = event.detail?.profile === "k10";
+        if (k10 !== isK10) applyProfile(k10);
+    });
 
+    applyProfile(isK10);
     updateButtons();
 })();

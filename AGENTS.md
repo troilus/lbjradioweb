@@ -24,10 +24,14 @@
 ## 顶栏机型开关
 
 顶栏主题按钮左边的三个按钮（`js/device-profiles.js` + `js/ui.js`）只过滤左栏入口：
-`k5v1` → 3 个铁路入口，`k1v3`（默认）→ 除 V1 解码外全部（10 个），`k10` → 2 个
-（运行列车查询 + 伴侣 APP）。
+`k5v1` → 3 个铁路入口，`k1v3`（默认）→ 除 V1 解码外全部（10 个），`k10` → 校准、
+固件刷写、字库、信道编辑器、应用（按这个顺序，`css/studio.css` 用 flex order 排）、
+运行列车查询 + 伴侣 APP。K10 与 K1 共用 calibration/flash/channels 视图，按 0x0515
+的 HardwareModel/CalibrationFormat（2/2）识别 K10。
 选择存 `deviceProfile`；新增导航项必须写 `data-devices`，否则默认机型下不显示。
 隐藏项仍可直接用 `#route` 打开；切换机型时当前页若不可见，会跳到该机型第一个可见页。
+`applyDeviceProfile()` 会设置 `body[data-device]` 并派发 `uvtools:devicechange`，
+flash 目录据此按机型过滤（K1 隐藏 `k10.*`，K10 只显示 `k10.*`）。
 
 ## 离线网页版（RAIL TNC ZIP）
 
@@ -323,7 +327,7 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 比固件多一个尾部 CRLF（各多 2 B），加载时必须先去掉再按大小判定。固件拒绝擦写
 `0x010000` 校准扇区，页面也只允许这两个固定基址，不要改成任意地址写入。
 
-K10 标签的「刷写字库、车次车型数据表」（`data-route="k10assets"`，`js/view-k10assets.js`）
+K10 标签的「字库」（`data-route="k10assets"`，`js/view-k10assets.js`，侧栏名“字库”，页面仍含车次车型表）
 走 RailRadio 的 `0x0742..0x0749` 资产协议，不能用上面的 K1 `0x073A/073C/073E`：
 
 - 先 `0x0514` 握手，再 `0x0742` 查询资产区（返回 `base=0x160000`、`size=0xA0000`、
@@ -340,8 +344,21 @@ K10 标签的「刷写字库、车次车型数据表」（`data-route="k10assets
 
 `js/calibration-fields.js` 把校准备份读到的 512 字节逐字段解码，K1（`0xB000`，物理
 `0x010000`）和 K5/K6 V1（`0x1E00`）共用同一张表，块内偏移一样，只有基址不同。
-字段名和偏移来自固件 `SETTINGS_LoadCalibration()` 与这套固件的 CHIRP 模块，
-改字段先核对那两处。页面是中文单语，文案直接写在模块里，不经过 `locales/`。
+K10 的 `kind="k10"` 解码 4096 字节 RFPARA 扇区（基址 `0x20000`）：清噪 7×12 i16
+（+0x000）、功率 7×16 u8（+0x0A8）、校准块 +0x118（电池 6×u16、RSSI trim A/B、
+mic 5×u8、XTAL、volume/dac）。字段名和偏移来自固件 `SETTINGS_LoadCalibration()` 与
+CHIRP/`tools/k10cal.py`，改字段先核对那几处。页面是中文单语，文案直接写在模块里，
+不经过 `locales/`。
+
+K10 校准走专用 `0x0770..0x0779`（`serial.js` 的 `k10CalibrationInfo/readK10Calibration/
+writeK10Calibration`）：备份 4096 B `uv-k10pro-calibration.dat`，恢复分 begin/write/
+commit，固件按 CRC32 校验并带恢复日志；K1 的 0x051B/0x051D 512 B 流程不变。
+K10 固件刷写走 `js/serial.js` 的 K10 工厂 bootloader（`0x02c0` beacon、`0x02d8`
+unlock、`0x02c1` write、`0x02c2` ack，CRC16/X25，appBase `0x08002000`，120 KiB
+补 `0xFF` 到 480×256 B），`view-flash.js` 先用 `detectBootloader()` 区分 K1/K10。
+`archive/k10.railradio.v0.0.1.bin` 是 0.0.1 发布镜像；固件目录缓存键 `firmware.v3`。
+K10 信道编辑器复用 1024 条 0x051B/0x051D EEPROM，但调制只有 FM/AM/USB/BYP/RAW/
+LBJ/TDC，且隐藏扫描列表列（保留属性位）。
 
 ## RAILRX 应用与 K10 应用页
 
@@ -352,12 +369,13 @@ K10 标签的「刷写字库、车次车型数据表」（`data-route="k10assets
   代码页只能取 `0x164000..0x18DFFF`（页 98..139，避开 `0x162000` 车型表与
   `0x18E000` 字库），用 `0x073A/0x073C` 原始擦写（固件的 `0x0734` 仍是物理写），
   写 map（`0x64`，`format.appPoolMapBytes`）→ 资源 → 代码 → header 最后。
-- K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）只列 RAILRX，
-  按上游 F4HWN 8.0.0 的池协议安装：192 槽（`0x2EC000 + n*4 KiB`）、384 页
-  （0..255 从 `0x2EC000` 上行，256..383 从 `0x160000` 下行），`0x0732` 的
-  Data[1] 为模式（0 头页 / 2 擦 map 页），`0x0734` 逻辑偏移写、`0x0760` 逻辑读、
-  `0x0736` 校验。`js/serial.js` 为此新增了 `appEraseMode` / `appReadChunk` /
-  `appSetOrder`。
+- K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）提供 RAILRX 与
+  GPSInfo 两个应用（`archive/apps/GPSInfo.v1.0.app` 由 K10 固件仓
+  `App/apps/gpsinfo` 用 WSL GCC 13 编译，分页 app，header v2），按上游 F4HWN 8.0.0
+  的池协议安装：192 槽（`0x2EC000 + n*4 KiB`）、384 页（0..255 从 `0x2EC000` 上行，
+  256..383 从 `0x160000` 下行），`0x0732` 的 Data[1] 为模式（0 头页 / 2 擦 map 页），
+  `0x0734` 逻辑偏移写、`0x0760` 逻辑读、`0x0736` 校验。`js/serial.js` 为此新增了
+  `appEraseMode` / `appReadChunk` / `appSetOrder`。GPSInfo 需要 K10 菜单 GPS 开启。
 - RAILRX 使用说明是 `index.html` 中唯一的 `#railrxManual`，位于「应用」视图
   `#apps-content` 内，`js/ui.js` 的 `applyRoute()` 在切到 `k10apps` 时把它移到
   `#k10apps-content`，其它页面都看不到（不要放回全局的「显示控制台」前）。

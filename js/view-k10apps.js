@@ -1,14 +1,5 @@
-/* K10 应用 — RAILRX only, installed through upstream F4HWN 8.0.0's app pool.
- *
- * The K10 firmware (uv-k10pro-firmware-custom, v8.0.0) keeps apps in a 384-page
- * pool: slot n's header page is 0x2EC000 + n*4 KiB (192 slots), pages 0..255
- * run upward from 0x2EC000 and pages 256..383 downward from 0x160000.  The
- * installer follows upstream's sequence (App/app/uart.c 0x073x):
- *   erase header page (0x0732 mode 0), write the map at logical 0x64 (0x0734),
- *   erase the mapped pages (0x0732 mode 2), write code at logical 0x1000 and
- *   assets at 0x100, write the 64-byte header last, validate (0x0736).
- * Only RAILRX is offered here.
- */
+/* K10 Apps — RAILRX and GPSInfo, installed through upstream F4HWN 8.0.0's
+ * app pool (384 pages, 192 header slots). */
 ;(function () {
     "use strict";
 
@@ -23,14 +14,15 @@
 
     const readBtn = document.getElementById("k10appsReadBtn");
     const installBtn = document.getElementById("k10appsInstallBtn");
-    const eraseBtn = document.getElementById("k10appsEraseBtn");
+    const installSelect = document.getElementById("k10appsInstallSelect");
     const metaEl = document.getElementById("k10appsMeta");
     const tableWrap = document.getElementById("k10appsTableWrap");
     const tableBody = document.getElementById("k10appsTableBody");
 
-    const APP_NAME = "RAILRX";
-    const APP_FILE = "RAILRX.v0.0.2.app";
-    const APP_VER = "0.0.2";
+    const APPS = [
+        { name: "RAILRX", file: "RAILRX.v0.0.2.app", version: "0.0.2", label: "RAILRX 0.0.2" },
+        { name: "GPSInfo", file: "GPSInfo.v1.0.app", version: "1.0", label: "GPSInfo 1.0" }
+    ];
 
     // uv-k10pro-firmware-custom App/apps/app_overlay.h
     const POOL = {
@@ -50,16 +42,12 @@
     const statuses = new Map();   // slot -> APP_ERR_* code
     const headers = new Map();    // slot -> parsed header
     const slotPages = new Map();  // slot -> [pages]
-    let active = false;
+    const appListEl = installSelect || null;
 
     function pageBase(page) {
         return page < POOL.lowPages
             ? POOL.lowBase + page * POOL.sector
             : POOL.highTop - (page - POOL.lowPages + 1) * POOL.sector;
-    }
-
-    function slotBase(slot) {
-        return POOL.lowBase + slot * POOL.sector;
     }
 
     function statusOf(data) {
@@ -74,10 +62,18 @@
         const busy = ui.isBusy();
         if (readBtn) readBtn.disabled = busy;
         if (installBtn) installBtn.disabled = busy;
-        if (eraseBtn) eraseBtn.disabled = busy || !active;
+        if (appListEl) appListEl.disabled = busy;
     }
 
     ui.onBusyChange(updateButtons);
+
+    function initAppSelect() {
+        if (!appListEl) return;
+        appListEl.innerHTML = "";
+        APPS.forEach(app => {
+            appListEl.appendChild(new Option(app.label, app.name));
+        });
+    }
 
     function render() {
         if (!tableBody) return;
@@ -91,14 +87,15 @@
             const tr = document.createElement("tr");
             tr.innerHTML =
                 `<td class="slot-idx">${slot + 1}</td>` +
-                `<td class="slot-name">${ui.escapeHtml(header.name || "—")}</td>` +
-                `<td>${ui.escapeHtml(header.version || "—")}</td>` +
+                `<td class="slot-name">${ui.escapeHtml(header.name || "?")}</td>` +
+                `<td>${ui.escapeHtml(header.version || "?")}</td>` +
                 `<td>${format.formatBytes(header.codeSize || 0)}</td>` +
-                `<td>${pages.length ? pages.join(", ") : "—"}</td>`;
+                `<td>${pages.length ? pages.join(", ") : "?"}</td>` +
+                `<td><button type="button" class="btn danger k10apps-erase-one" ` +
+                `data-slot="${slot}" data-name="${ui.escapeHtml(header.name || "")}">删除</button></td>`;
             tableBody.appendChild(tr);
         });
         if (tableWrap) tableWrap.hidden = rows.length === 0;
-        active = rows.some(([slot]) => (headers.get(slot)?.name || "") === APP_NAME);
     }
 
     async function readMap(slot, timestamp) {
@@ -150,11 +147,11 @@
         try {
             await connectIfNeeded();
             const device = await serial.requestDeviceInfo();
-            setMeta("正在读取 K10 应用槽…");
+            setMeta("正在读取 K10 应用池…");
             await scan(device.timestamp);
             render();
             const n = Array.from(statuses.values()).filter(code => code === 0).length;
-            setMeta(`已读取：${n} 个应用（共 ${POOL.slots} 个槽）`);
+            setMeta(`已读取：${n} 个应用（共 ${POOL.slots} 个槽）。`);
             ui.log(`K10 应用：${n} 个已安装`, "success");
         } catch (error) {
             ui.log(t("appsError", error?.message ?? String(error)), "error");
@@ -175,7 +172,10 @@
         }
     }
 
-    async function installRailrx() {
+    async function installSelected() {
+        const name = appListEl ? appListEl.value : APPS[0].name;
+        const appDef = APPS.find(app => app.name === name);
+        if (!appDef) return;
         const token = ui.beginOperation("apps-install", { critical: true });
         if (!token) return;
         ui.showLog();
@@ -185,28 +185,25 @@
             await connectIfNeeded();
             const device = await serial.requestDeviceInfo();
             const timestamp = device.timestamp;
-            setMeta("正在读取 K10 应用槽…");
+            setMeta("正在读取 K10 应用池…");
             await scan(timestamp);
             render();
 
-            ui.log(`正在下载 ${APP_FILE}…`, "info");
-            const url = catalog.downloadUrl("apps/" + APP_FILE);
+            ui.log(`正在下载 ${appDef.file}…`, "info");
+            const url = catalog.downloadUrl("apps/" + appDef.file);
             const bytes = await catalog.fetchBinary(url);
             const parts = format.splitAppImage(bytes);
             if (parts.error) throw new Error(t(parts.error));
             const header = format.parseAppHeader(parts.header);
             const need = Math.ceil(parts.code.length / POOL.sector);
 
-            // A free slot: empty header page, not used as a code page either.
             const usedPages = new Set();
-            for (const [slot, pages] of slotPages) {
-                void slot;
+            for (const [, pages] of slotPages) {
                 pages.forEach(p => usedPages.add(p));
             }
             const slot = Array.from({ length: POOL.slots }, (_, i) => i)
                 .find(i => statuses.get(i) === 2 && !usedPages.has(i));
             if (slot === undefined) throw new Error("没有空闲的应用槽");
-            // Pages past the slot header pages first (192..383), then free low ones.
             const free = [];
             for (let p = POOL.slots; p < POOL.pages; p++) if (!usedPages.has(p)) free.push(p);
             for (let p = 0; p < POOL.slots; p++) {
@@ -215,7 +212,7 @@
             if (free.length < need) throw new Error("应用池空间不足");
             const pages = free.slice(0, need);
 
-            ui.log(`安装 ${APP_NAME} ${header.version || APP_VER} 到槽 ${slot + 1}…`, "info");
+            ui.log(`安装 ${appDef.name} ${header.version || appDef.version} 到槽 ${slot + 1}…`, "info");
             let status = statusOf(await serial.appEraseMode(slot, timestamp, 0));
             if (status !== 0) throw new Error(t(format.statusKey(format.APP_STATUS_KEYS, status)));
             await writeLogical(slot, POOL.mapOffset, format.appPoolMapBytes(pages), timestamp);
@@ -240,8 +237,8 @@
                 throw new Error(t(format.statusKey(format.APP_STATUS_KEYS, vs)));
             }
             ui.updateProgress(100);
-            ui.log(`已安装 ${APP_NAME} ${header.version || APP_VER} 到槽 ${slot + 1}`, "success");
-            setMeta(`已安装 ${APP_NAME} ${header.version || APP_VER}（槽 ${slot + 1}，${need} 页）`);
+            ui.log(`已安装 ${appDef.name} ${header.version || appDef.version} 到槽 ${slot + 1}`, "success");
+            setMeta(`已安装 ${appDef.name} ${header.version || appDef.version}（槽 ${slot + 1}，${need} 页）。`);
             await scan(timestamp);
             render();
             setTimeout(() => ui.setProgressVisible(false), 1200);
@@ -254,13 +251,14 @@
         }
     }
 
-    async function eraseRailrx() {
-        const slot = Array.from(headers.entries())
-            .find(([, h]) => (h?.name || "") === APP_NAME)?.[0];
-        if (slot === undefined) {
-            ui.log("没有找到已安装的 RAILRX", "info");
-            return;
-        }
+    async function eraseApp(slot, name) {
+        const proceed = await ui.confirm({
+            title: "删除应用",
+            body: `删除槽 ${slot + 1} 的 ${name || "应用"}？`,
+            confirmLabel: "删除",
+            danger: true
+        });
+        if (!proceed) return;
         const token = ui.beginOperation("apps-delete", { critical: true });
         if (!token) return;
         ui.showLog();
@@ -269,10 +267,10 @@
             const device = await serial.requestDeviceInfo();
             const status = statusOf(await serial.appEraseMode(slot, device.timestamp, 0));
             if (status !== 0) throw new Error(t(format.statusKey(format.APP_STATUS_KEYS, status)));
-            ui.log(`已删除槽 ${slot + 1} 的 ${APP_NAME}`, "success");
+            ui.log(`已删除槽 ${slot + 1} 的 ${name || "应用"}`, "success");
             await scan(device.timestamp);
             render();
-            setMeta(`已删除 ${APP_NAME}`);
+            setMeta(`已删除 ${name || "应用"}`);
         } catch (error) {
             ui.log(t("appsError", error?.message ?? String(error)), "error");
         } finally {
@@ -282,6 +280,15 @@
     }
 
     if (readBtn) readBtn.addEventListener("click", () => { void readInstalled(); });
-    if (installBtn) installBtn.addEventListener("click", () => { void installRailrx(); });
-    if (eraseBtn) eraseBtn.addEventListener("click", () => { void eraseRailrx(); });
+    if (installBtn) installBtn.addEventListener("click", () => { void installSelected(); });
+    if (tableBody) {
+        tableBody.addEventListener("click", event => {
+            const button = event.target.closest(".k10apps-erase-one");
+            if (!button) return;
+            void eraseApp(Number(button.dataset.slot), button.dataset.name || "");
+        });
+    }
+
+    initAppSelect();
+    updateButtons();
 })();

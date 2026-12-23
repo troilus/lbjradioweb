@@ -1,5 +1,11 @@
 /* Channel editor — MR channel table and edit dialog. */
 
+/* K10 RailRadio has no scan-list feature: keep stored attribute bits but hide
+   the scan-list column and editor field. */
+.k10-channels .channel-col-scan,
+.k10-channels .channel-col-scan-cell,
+.k10-channels .channel-field-scan { display: none; }
+
 #pane-tools .channel-font-note {
     margin: 0 0 16px;
     padding: 10px 12px;

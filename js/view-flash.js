@@ -88,8 +88,15 @@
 
     // ---- Catalog ------------------------------------------------------------
 
+    function isK10Group(group) {
+        return String(group.key || "").startsWith("k10");
+    }
+
     function renderCatalog() {
         if (!catalogSelect) return;
+        const profile = ui.currentDevice ? ui.currentDevice() : "k1v3";
+        const groups = catalogGroups.filter(group =>
+            profile === "k10" ? isK10Group(group) : !isK10Group(group));
         const previous = catalogSelect.value;
         catalogSelect.textContent = "";
 
@@ -101,7 +108,7 @@
         catalogSelect.appendChild(placeholder);
 
         let count = 0;
-        catalogGroups.forEach(group => {
+        groups.forEach(group => {
             if (!group.entries.length) return;
             const optgroup = document.createElement("optgroup");
             optgroup.label = group.label;
@@ -176,6 +183,9 @@
     if (reloadBtn) {
         reloadBtn.addEventListener("click", () => { void loadCatalog({ force: true }); });
     }
+    window.addEventListener("uvtools:devicechange", () => {
+        if (catalogGroups.length) renderCatalog();
+    });
 
     // ---- Flashing -----------------------------------------------------------
 
@@ -199,34 +209,54 @@
             if (!serial.isSupported()) throw new Error(t("lbjBrowserUnsupported"));
             if (!serial.isConnected()) await serial.connect();
 
-            // 1. The bootloader streams 0x0518 messages; five steady intervals
-            //    mean we can trust the advertised bootloader version.
             ui.log(t("arch_flash_waiting"), "info");
-            const device = await serial.waitForBootloader(ui.log);
-            ui.log(t("arch_flash_uid", formatUid(device.uid)), "info");
-            ui.log(t("arch_flash_bootloader", device.blVersion), "info");
-
-            if (!format.isBootloaderCompatible(device.blVersion, serial.FW_MIN_BOOTLOADER)) {
-                throw new Error(t("arch_flash_bootloader_old", device.blVersion, serial.FW_MIN_BOOTLOADER));
-            }
-
-            // 2. Echo the version so the bootloader accepts programming commands.
-            ui.log(t("arch_flash_handshake"), "info");
-            await serial.performHandshake(device.blVersion, ui.log);
-
-            // 3. Program the image, one 256-byte page at a time.
-            ui.log(t("arch_flash_programming", Math.ceil(image.length / serial.FW_PAGE_SIZE)), "info");
+            const profile = await serial.detectBootloader(ui.log);
             let painted = -1;
-            await serial.programFirmware(image, {
-                onLog: ui.log,
-                onProgress: percent => {
-                    const rounded = ui.updateProgress(percent);
-                    if (rounded !== painted && rounded % 5 === 0) {
-                        painted = rounded;
-                        void ui.paint();
-                    }
+            const onProgress = percent => {
+                const rounded = ui.updateProgress(percent);
+                if (rounded !== painted && rounded % 5 === 0) {
+                    painted = rounded;
+                    void ui.paint();
                 }
-            });
+            };
+
+            if (profile === "k10") {
+                const device = await serial.waitForK10Bootloader(ui.log);
+                ui.log(t("arch_flash_uid", formatUid(device.uid)), "info");
+                ui.log(t("arch_flash_bootloader", device.blVersion), "info");
+                if (!/^\d+/.test(device.blVersion) || Number.parseInt(device.blVersion, 10) < 8) {
+                    throw new Error(`Unsupported UV-K10 Pro bootloader version ${device.blVersion}.`);
+                }
+                ui.log(t("arch_flash_handshake"), "info");
+                await serial.performK10Handshake(device.blVersion, ui.log);
+                const prepared = serial.prepareK10Firmware(image);
+                ui.log(t("arch_flash_programming", prepared.totalBlocks), "info");
+                await serial.programK10Firmware(prepared.image, {
+                    onLog: ui.log,
+                    onProgress: onProgress
+                });
+            } else {
+                // 1. The bootloader streams 0x0518 messages; five steady intervals
+                //    mean we can trust the advertised bootloader version.
+                const device = await serial.waitForBootloader(ui.log);
+                ui.log(t("arch_flash_uid", formatUid(device.uid)), "info");
+                ui.log(t("arch_flash_bootloader", device.blVersion), "info");
+
+                if (!format.isBootloaderCompatible(device.blVersion, serial.FW_MIN_BOOTLOADER)) {
+                    throw new Error(t("arch_flash_bootloader_old", device.blVersion, serial.FW_MIN_BOOTLOADER));
+                }
+
+                // 2. Echo the version so the bootloader accepts programming commands.
+                ui.log(t("arch_flash_handshake"), "info");
+                await serial.performHandshake(device.blVersion, ui.log);
+
+                // 3. Program the image, one 256-byte page at a time.
+                ui.log(t("arch_flash_programming", Math.ceil(image.length / serial.FW_PAGE_SIZE)), "info");
+                await serial.programFirmware(image, {
+                    onLog: ui.log,
+                    onProgress: onProgress
+                });
+            }
 
             ui.updateProgress(100);
             ui.log(t("arch_flash_complete", name), "success");
