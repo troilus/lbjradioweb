@@ -234,6 +234,7 @@
     }
 
     async function sendMessage(msg) {
+        if (!writer) throw new Error("Not connected.");
         const packet = makePacket(msg);
         await writer.write(packet);
     }
@@ -273,7 +274,10 @@
     }
 
     async function connect() {
-        if (port) return;
+        if (port) {
+            if (writer && reader) return;
+            await disconnectPort({ reason: "stale-port" });
+        }
         if (!client) {
             throw new Error("The UV Studio serial controller is not loaded.");
         }
@@ -281,29 +285,66 @@
             throw new Error("This browser has no Web Serial API — use Chrome or Edge.");
         }
 
-        await client.acquire({ source: "tools" });
-        if (!client.isOwner()) {
-            throw new Error("The serial port is busy.");
+        let acquired = false;
+        try {
+            await client.acquire({ source: "tools" });
+            acquired = true;
+            if (!client.isOwner()) {
+                throw new Error("The serial port is busy.");
+            }
+
+            emitLog("Requesting serial port…", "info");
+            const selected = await navigator.serial.requestPort();
+            if (!selected) throw new Error("No serial port selected.");
+            port = selected;
+            emitLog("Opening port…", "info");
+            await port.open({ baudRate: BAUDRATE, bufferSize: BUFFER_SIZE });
+            if (!port.readable || !port.writable) {
+                throw new Error("The selected serial port has no readable/writable stream.");
+            }
+
+            reader = port.readable.getReader();
+            writer = port.writable.getWriter();
+            session++;
+            readBuffer = [];
+
+            startReading();
+            await new Promise(resolve => setTimeout(resolve, 500));
+            client.setState("connected", { reason: "connection-established" });
+            emitLog("Connected.", "success");
+        } catch (error) {
+            const badReader = reader;
+            const badWriter = writer;
+            const badPort = port;
+            isReading = false;
+            reader = null;
+            writer = null;
+            port = null;
+            if (badReader || badWriter || badPort) session++;
+            notifySerialRead();
+            try {
+                await controller.closeResources({
+                    reader: badReader, writer: badWriter, port: badPort
+                });
+            } catch (_) { /* best effort */ }
+            if (acquired) {
+                try { await client.release("connect-failed"); } catch (_) { /* best effort */ }
+            }
+            const detail = error?.message ? `（${error.message}）` : "";
+            const hint = error?.name === "NotFoundError"
+                ? "没有选择串口。"
+                : "请关闭 UV Studio / K5Viewer 或其他占用串口的页面，确认使用数据线、电台正常开机（不是刷机模式），拔插 USB-C 后再试。";
+            const wrapped = new Error(`无法打开串口${detail}。${hint}`);
+            wrapped.cause = error;
+            throw wrapped;
         }
-
-        emitLog("Requesting serial port…", "info");
-        port = await navigator.serial.requestPort();
-        emitLog("Opening port…", "info");
-        await port.open({ baudRate: BAUDRATE, bufferSize: BUFFER_SIZE });
-
-        reader = port.readable.getReader();
-        writer = port.writable.getWriter();
-        session++;
-        readBuffer = [];
-
-        startReading();
-        await new Promise(resolve => setTimeout(resolve, 500));
-        client.setState("connected", { reason: "connection-established" });
-        emitLog("Connected.", "success");
     }
 
     async function disconnectPort(context) {
         const hardwareDisconnect = context?.reason === "hardware-disconnect";
+        const quiet = hardwareDisconnect ||
+            context?.reason === "connect-failed" ||
+            context?.reason === "stale-port";
         isReading = false;
         const activeReader = reader;
         const activeWriter = writer;
@@ -319,7 +360,7 @@
             writer: activeWriter,
             port: activePort
         });
-        if (!hardwareDisconnect) emitLog("Disconnected.", "info");
+        if (!quiet) emitLog("Disconnected.", "info");
     }
 
     function disconnect() {
@@ -339,8 +380,8 @@
     // 0x0514: hand the firmware a session timestamp; it is echoed by every
     // external-flash command. Also yields the firmware name for the UI.
     async function requestDeviceInfo() {
-        if (!port) throw new Error("Not connected.");
-        const timestamp = Date.now() & 0xffffffff;
+        if (!port || !writer) throw new Error("Not connected.");
+        const timestamp = Date.now() >>> 0;
 
         for (let attempt = 0; attempt <= COMMAND_RETRIES; attempt++) {
             assertSession(session);
@@ -991,7 +1032,7 @@
         const isCancelled = settings.isCancelled || (() => false);
 
         const pageCount = Math.ceil(firmware.length / FW_PAGE_SIZE);
-        const timestamp = Date.now() & 0xffffffff;
+        const timestamp = Date.now() >>> 0;
         const MAX_RETRIES = 3;
         let pageIndex = 0;
         let retryCount = 0;
@@ -1289,7 +1330,7 @@
         isSupported,
         connect,
         disconnect,
-        isConnected: () => Boolean(port),
+        isConnected: () => Boolean(port && reader && writer),
         requestDeviceInfo,
         hasExternalFlashSupport,
         readExternalFlashChunk,
