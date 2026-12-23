@@ -738,5 +738,6 @@ window.UVSTUDIO_LOCALES.en = {
   "k5FlashPowerCycle": "Flashing complete. Power the radio off and on again.",
   "k5NoBootloader": "Flash mode not detected. Power off, hold PTT and power on, then retry when the flashlight is on.",
   "k5CatalogEmpty": "No k5lbj / k5tdcs firmware in the archive yet — load a local file instead.",
-  "k5PageNote": "<strong>Note:</strong> this page flashes LBJ/TDCS decode firmware to V1 UV-K5/K6 radios over a K-plug cable. V1 only; flashing only covers the firmware area, so channels and settings are preserved. Do not unplug during the write."
+  "k5PageNote": "<strong>Note:</strong> this page flashes LBJ/TDCS decode firmware to V1 UV-K5/K6 radios over a K-plug cable. V1 only; flashing only covers the firmware area, so channels and settings are preserved. Do not unplug during the write.",
+  "k10AssetsPageNote": "<strong>Note:</strong> for UV-K10 Pro running RailRadio firmware only. Connect over USB-C in normal boot. Only the font/table asset region from 0x160000 is written; calibration, channels and settings are untouched. Do not unplug during the write."
 };

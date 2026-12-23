@@ -17,6 +17,7 @@ const NAV = [
     { route: "lbj-log", devices: "k1v3" },
     { route: "k5tdcs", devices: "k5v1" },
     { route: "k10apps", devices: "k10" },
+    { route: "k10assets", devices: "k10" },
     { route: "", devices: "k5v1 k1v3 k10" },   // 运行列车查询
     { route: "companion", devices: "k5v1 k1v3 k10" }
 ];
@@ -40,8 +41,8 @@ test("K1 / K5 V3 sees everything but the V1 decode entry", () => {
     assert.equal(routes.includes("guide"), true);
 });
 
-test("K10 sees only the RAILRX apps entry, the train query and the companion APP", () => {
-    assert.deepEqual(shown("k10").map(item => item.route), ["k10apps", "", "companion"]);
+test("K10 sees RAILRX apps, font/table assets, the train query and the companion APP", () => {
+    assert.deepEqual(shown("k10").map(item => item.route), ["k10apps", "k10assets", "", "companion"]);
 });
 
 test("first visible route lands on a page that exists for that model", () => {

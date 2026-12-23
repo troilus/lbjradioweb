@@ -61,6 +61,12 @@
     const MSG_APP_READ = 0x0760, MSG_APP_READ_RESP = 0x0761;
     const MSG_APP_ORDER = 0x076A, MSG_APP_ORDER_RESP = 0x076B;
 
+    // RailRadio K10 external assets (fonts / train & model tables).
+    const MSG_ASSET_INFO = 0x0742, MSG_ASSET_INFO_RESP = 0x0743;
+    const MSG_ASSET_ERASE = 0x0744, MSG_ASSET_ERASE_RESP = 0x0745;
+    const MSG_ASSET_WRITE = 0x0746, MSG_ASSET_WRITE_RESP = 0x0747;
+    const MSG_ASSET_READ = 0x0748, MSG_ASSET_READ_RESP = 0x0749;
+
     const OBFUS_TBL = new Uint8Array([
         0x16, 0x6c, 0x14, 0xe6, 0x2e, 0x91, 0x0d, 0x40,
         0x21, 0x35, 0xd5, 0x40, 0x13, 0x03, 0xe9, 0x80
@@ -822,6 +828,92 @@
         return exchange(MSG_APP_ORDER, data, MSG_APP_ORDER_RESP, 10000);
     }
 
+    // ---- RailRadio K10 external assets (0x0742..0x0749) --------------------
+    // Offsets used by erase/write/read are relative to the asset region base
+    // returned by 0x0743 (0x160000 on RailRadio), not absolute flash addresses.
+
+    async function assetInfo() {
+        const reply = await exchange(MSG_ASSET_INFO, null, MSG_ASSET_INFO_RESP, 3000);
+        if (!reply || reply.length < 12) {
+            throw new Error("K10 firmware does not answer 0x0742 (RailRadio asset access).");
+        }
+        const view = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        return {
+            base: view.getUint32(0, true) >>> 0,
+            size: view.getUint32(4, true) >>> 0,
+            sector: view.getUint16(8, true),
+            chunk: view.getUint16(10, true)
+        };
+    }
+
+    async function assetEraseSector(offset, timestamp) {
+        const data = new Uint8Array(8);
+        const view = new DataView(data.buffer);
+        view.setUint32(0, offset, true);
+        view.setUint32(4, timestamp, true);
+        const reply = await exchange(MSG_ASSET_ERASE, data, MSG_ASSET_ERASE_RESP, 5000);
+        if (!reply || reply.length < 5) {
+            throw new Error(`K10 asset erase failed at offset 0x${offset.toString(16).toUpperCase()}.`);
+        }
+        const rv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        if ((rv.getUint32(0, true) >>> 0) !== (offset >>> 0) || reply[4] !== 0) {
+            throw new Error(`K10 asset erase failed at offset 0x${offset.toString(16).toUpperCase()} (status ${reply[4]}).`);
+        }
+    }
+
+    async function assetWriteChunk(offset, data, timestamp) {
+        if (!data || data.length === 0 || data.length > 128) {
+            throw new Error(`Invalid K10 asset write length ${data ? data.length : 0}.`);
+        }
+        const payload = new Uint8Array(10 + data.length);
+        const view = new DataView(payload.buffer);
+        view.setUint32(0, offset, true);
+        view.setUint16(4, data.length, true);
+        view.setUint32(6, timestamp, true);
+        payload.set(data, 10);
+        const reply = await exchange(MSG_ASSET_WRITE, payload, MSG_ASSET_WRITE_RESP, 5000);
+        if (!reply || reply.length < 7) {
+            throw new Error(`K10 asset write failed at offset 0x${offset.toString(16).toUpperCase()}.`);
+        }
+        const rv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        if ((rv.getUint32(0, true) >>> 0) !== (offset >>> 0) ||
+            rv.getUint16(4, true) !== data.length || reply[6] !== 0) {
+            throw new Error(`K10 asset write failed at offset 0x${offset.toString(16).toUpperCase()} (status ${reply[6]}).`);
+        }
+    }
+
+    async function assetWriteChunkRetry(offset, data, timestamp, onRetry) {
+        for (let attempt = 0; ; attempt++) {
+            try {
+                return await assetWriteChunk(offset, data, timestamp);
+            } catch (error) {
+                if (error?.code === "UVSTUDIO_SERIAL_SESSION_CHANGED" || attempt >= 4) throw error;
+                if (onRetry) onRetry(attempt + 1);
+                await new Promise(resolve => setTimeout(resolve, 60));
+            }
+        }
+    }
+
+    async function assetReadChunk(offset, length) {
+        if (!length || length > 128) {
+            throw new Error(`Invalid K10 asset read length ${length}.`);
+        }
+        const data = new Uint8Array(6);
+        const view = new DataView(data.buffer);
+        view.setUint32(0, offset, true);
+        view.setUint16(4, length, true);
+        const reply = await exchange(MSG_ASSET_READ, data, MSG_ASSET_READ_RESP, 5000);
+        if (!reply || reply.length < 7) {
+            throw new Error(`K10 asset read failed at offset 0x${offset.toString(16).toUpperCase()}.`);
+        }
+        const rv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        if ((rv.getUint32(0, true) >>> 0) !== (offset >>> 0) ||
+            rv.getUint16(4, true) !== length || reply[6] !== 0 || reply.length < 7 + length) {
+            throw new Error(`K10 asset read failed at offset 0x${offset.toString(16).toUpperCase()} (status ${reply[6]}).`);
+        }
+        return reply.slice(7, 7 + length);
+    }
+
     // ---- DFU flashing --------------------------------------------------------
 
     /* The bootloader announces itself with 0x0518 every ~100 ms. Five messages
@@ -1221,6 +1313,19 @@
         appValidate,
         appReadChunk,
         appSetOrder,
+        MSG_ASSET_INFO,
+        MSG_ASSET_INFO_RESP,
+        MSG_ASSET_ERASE,
+        MSG_ASSET_ERASE_RESP,
+        MSG_ASSET_WRITE,
+        MSG_ASSET_WRITE_RESP,
+        MSG_ASSET_READ,
+        MSG_ASSET_READ_RESP,
+        assetInfo,
+        assetEraseSector,
+        assetWriteChunk,
+        assetWriteChunkRetry,
+        assetReadChunk,
         waitForBootloader,
         performHandshake,
         programFirmware,

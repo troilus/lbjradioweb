@@ -36,6 +36,12 @@
   };
   const FONTS = [FONT16, FONT8];
 
+  // UV-K10 Pro RailRadio keeps its Chinese fonts at 0x160000 / 0x1A0000.
+  // The official .fon files and sizes are identical to the K1 targets.
+  const K10_FONT16 = Object.assign({}, FONT16, { base: 0x160000 });
+  const K10_FONT8 = Object.assign({}, FONT8, { base: 0x1A0000 });
+  const K10_FONTS = [K10_FONT16, K10_FONT8];
+
   function bytesOf(input) {
     if (input instanceof Uint8Array) return input;
     if (input instanceof ArrayBuffer) return new Uint8Array(input);
@@ -47,22 +53,22 @@
 
   // Strip the trailing CRLF the official .fon files carry, then match by size.
   // Returns { font, bytes, stripped } or throws an Error with code FONT_SIZE.
-  function normalizeFont(input) {
+  function normalizeFont(input, fonts) {
     let bytes = bytesOf(input);
     let stripped = 0;
+    const targets = fonts || FONTS;
+    const sizes = targets.map(font => font.size);
 
-    if (bytes.length !== FONT16.size && bytes.length !== FONT8.size) {
+    if (!sizes.includes(bytes.length)) {
       let end = bytes.length;
       while (end > 0 && (bytes[end - 1] === 0x0a || bytes[end - 1] === 0x0d)) end--;
-      if (end !== bytes.length && (end === FONT16.size || end === FONT8.size)) {
+      if (end !== bytes.length && sizes.includes(end)) {
         stripped = bytes.length - end;
         bytes = bytes.subarray(0, end);
       }
     }
 
-    const font = bytes.length === FONT16.size ? FONT16
-      : bytes.length === FONT8.size ? FONT8
-      : null;
+    const font = targets.find(target => target.size === bytes.length) || null;
     if (!font) {
       const error = new Error('unsupported font size');
       error.code = 'FONT_SIZE';
@@ -112,6 +118,9 @@
     FONT16,
     FONT8,
     FONTS,
+    K10_FONT16,
+    K10_FONT8,
+    K10_FONTS,
     normalizeFont,
     sectorCount,
     writeChunks,

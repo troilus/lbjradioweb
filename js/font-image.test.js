@@ -70,3 +70,14 @@ test('the two font targets do not overlap and stay below the Sonic reserve', () 
   assert.ok(F.FONT16.base + F.FONT16.size <= F.FONT8.base);
   assert.ok(F.FONT8.base + F.FONT8.size <= 0x1DE000);
 });
+
+test('K10 RailRadio font targets keep the same images at 0x160000 / 0x1A0000', () => {
+  assert.equal(F.K10_FONT16.base, 0x160000);
+  assert.equal(F.K10_FONT8.base, 0x1A0000);
+  assert.equal(F.K10_FONT16.size, F.FONT16.size);
+  assert.equal(F.K10_FONT8.size, F.FONT8.size);
+  const parsed = F.normalizeFont(image(F.FONT8.size), F.K10_FONTS);
+  assert.equal(parsed.font, F.K10_FONT8);
+  assert.ok(F.K10_FONT16.base + F.K10_FONT16.size <= F.K10_FONT8.base);
+  assert.ok(F.K10_FONT8.base + F.K10_FONT8.size <= 0x160000 + 0x0A0000);
+});

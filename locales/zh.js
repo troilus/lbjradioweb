@@ -751,5 +751,6 @@ window.UVSTUDIO_LOCALES.zh = {
   "k5FlashPowerCycle": "刷写完成，请关机后重新开机。",
   "k5NoBootloader": "没有检测到刷机模式。请关机，按住 PTT 再开机，看到手电筒亮后重试。",
   "k5CatalogEmpty": "归档里还没有 k5lbj / k5tdcs 固件，可以先用本地文件。",
-  "k5PageNote": "<strong>注意：</strong> 本页用 K 头写频线给 V1 版 UV-K5/K6 刷 LBJ/TDCS 解码固件。只支持 V1；刷写只覆盖固件区，信道和设置不变。刷写过程中不要断开连接。"
+  "k5PageNote": "<strong>注意：</strong> 本页用 K 头写频线给 V1 版 UV-K5/K6 刷 LBJ/TDCS 解码固件。只支持 V1；刷写只覆盖固件区，信道和设置不变。刷写过程中不要断开连接。",
+  "k10AssetsPageNote": "<strong>注意：</strong> 本页只适用于 UV-K10 Pro（RailRadio 固件），通过 USB-C 数据线正常开机即可。只会写入 0x160000 之后的字库/数据表资产区，不触碰校准、信道和设置；写入过程中不要断开连接。"
 };

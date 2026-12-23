@@ -9,8 +9,8 @@
 ;(function () {
     "use strict";
 
-    const VERSION = "0.26";
-    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "k10apps", "companion"];
+    const VERSION = "0.27";
+    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "k10apps", "k10assets", "companion"];
 
     const serial = window.LBJSerial;
     const controller = window.UVStudioSerial;
@@ -49,6 +49,8 @@
         "flash-k5-firmware": "studio_operation_flash_k5_firmware",
         "load-font": "studio_operation_load_font",
         "write-font": "studio_operation_write_font",
+        "load-tables": "studio_operation_load_font",
+        "write-tables": "studio_operation_write_font",
         "slots-refresh": "studio_operation_slots_refresh",
         "slots-write": "studio_operation_slots_write",
         "slots-erase": "studio_operation_slots_erase",
@@ -71,6 +73,7 @@
         "apps": "appsPageNote",
         "channels": "channelPageNote",
         "k5tdcs": "k5PageNote",
+        "k10assets": "k10AssetsPageNote",
         "companion": "companionPageNote"
     };
 
