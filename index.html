@@ -1076,6 +1076,45 @@
                         </button>
                     </div>
                 </section>
+                <section class="railrx-manual" id="railrxManual" aria-labelledby="railrxManualTitle">
+                    <h2 id="railrxManualTitle">RAILRX APP使用说明</h2>
+                    <p><strong>适用固件：</strong>LBJRADIO <strong>5.7.0</strong> 版，以及刷写 <strong>F4HWN 8.0.0</strong> 的 UV-K1、UV-K5/K6 V3、UV-K10。</p>
+                    <p>RAILRX 是 LBJ / TDCS 二合一接收 App，一个 App 内按 <code>3</code> 切换两种铁路解码模式；App 启动和切换时会自动调谐并配置接收链路，退出时恢复原来的频率与设置。</p>
+                    <h3>启动</h3>
+                    <ul>
+                        <li>在电台 Apps 菜单里选 <strong>RAILRX</strong> 进入。</li>
+                        <li>进入后默认 LBJ 模式，自动调到 LBJ 接收频率并开始解码；</li>
+                        <li>按 <code>3</code> 切到 TDCS 模式，自动调到 TDCS 接收频率；再按 <code>3</code> 切回 LBJ。</li>
+                    </ul>
+                    <h3>屏幕</h3>
+<pre>LBJ              1/2      ← 当前模式 / 历史位置（第 1 条，共 2 条）
+K412 D                    ← 车次 + 方向（U = 上行，D = 下行）
+SPD 87 KM 344.7           ← 速度 km/h + 公里标（0.1 km）
+MODEL 239 0050            ← 机型代码 + 4 位登记号
+LINE JHX                  ← 线路拼音首字母
+SIG -87dB SHORT           ← 信号强度 + 报类</pre>
+                    <ul>
+                        <li>还没收到报文时显示 <code>WAIT</code>。</li>
+                        <li>公里标为 <code>-</code> 表示报文里没有或该字段没解出来；带负号表示负公里。</li>
+                        <li>TDCS 模式显示 17 个字段，按 <code>6</code>/<code>9</code> 分 3 页：车次种类、车次、机型类型、机车号、公里标、速度；总重、计长、辆数、车站号、区段号、实际交路；司机号、状态、信号机、信号种类、本补客货。</li>
+                    </ul>
+                    <h3>按键</h3>
+                    <table class="railrx-keys">
+                        <tr><th>键</th><th>作用</th></tr>
+                        <tr><td><code>1</code></td><td>开关扬声器</td></tr>
+                        <tr><td><code>3</code></td><td>切换 LBJ / TDCS（同时自动切频率）</td></tr>
+                        <tr><td><code>4</code></td><td>进入历史（最近 2 条，新→旧）</td></tr>
+                        <tr><td>UP / DOWN</td><td>在历史里翻看</td></tr>
+                        <tr><td><code>6</code> / <code>9</code></td><td>TDCS 字段翻页（3 页）</td></tr>
+                        <tr><td>EXIT</td><td>历史里回主页；主页退出 App</td></tr>
+                    </table>
+                    <h3>常见情况</h3>
+                    <table class="railrx-keys">
+                        <tr><th>现象</th><th>说明</th></tr>
+                        <tr><td>一直 <code>WAIT</code></td><td>按 <code>1</code> 打开扬声器，确认有信号</td></tr>
+                        <tr><td>某字段显示 <code>-</code> 或 <code>?</code></td><td>报文弱或有误码，该字段没解出来，属正常</td></tr>
+                    </table>
+                </section>
             </div>
 
             <!-- ─────────── LBJ 固件伴侣 APP ─────────── -->
@@ -1437,45 +1476,6 @@
                     <div class="progress-fill" id="progressFill"></div>
                     <div class="progress-label" id="progressLabel">0%</div>
                 </div>
-            </section>
-
-            <section class="railrx-manual" id="railrxManual" aria-labelledby="railrxManualTitle">
-                <h2 id="railrxManualTitle">RAILRX APP使用说明</h2>
-                <p><strong>适用固件：</strong>LBJRADIO <strong>5.7.0</strong> 版，以及刷写 <strong>F4HWN 8.0.0</strong> 的 UV-K1、UV-K5/K6 V3、UV-K10。</p>
-                <p>RAILRX 是 LBJ / TDCS 二合一接收 App，一个 App 内按 <code>3</code> 切换两种铁路解码模式；App 启动和切换时会自动调谐并配置接收链路，退出时恢复原来的频率与设置。</p>
-                <h3>启动</h3>
-                <ul>
-                    <li>在电台 Apps 菜单里选 <strong>RAILRX</strong> 进入。</li>
-                    <li>进入后默认 LBJ 模式，自动调到 LBJ 接收频率并开始解码；</li>
-                    <li>按 <code>3</code> 切到 TDCS 模式，自动调到 TDCS 接收频率；再按 <code>3</code> 切回 LBJ。</li>
-                </ul>
-                <h3>屏幕</h3>
-<pre>LBJ              1/2      ← 当前模式 / 历史位置（第 1 条，共 2 条）
-K412 D                    ← 车次 + 方向（U = 上行，D = 下行）
-SPD 87 KM 344.7           ← 速度 km/h + 公里标（0.1 km）
-MODEL 239                 ← 机型代码
--87dB                     ← 信号强度</pre>
-                <ul>
-                    <li>还没收到报文时显示 <code>WAIT</code>。</li>
-                    <li>公里标为 <code>-</code> 表示报文里没有或该字段没解出来；带负号表示负公里。</li>
-                    <li>TDCS 模式布局相同，第 1 行为车次类别字母 + 车次号。</li>
-                </ul>
-                <h3>按键</h3>
-                <table class="railrx-keys">
-                    <tr><th>键</th><th>作用</th></tr>
-                    <tr><td><code>1</code></td><td>开关扬声器</td></tr>
-                    <tr><td><code>3</code></td><td>切换 LBJ / TDCS（同时自动切频率）</td></tr>
-                    <tr><td><code>4</code></td><td>进入历史（最近 2 条，新→旧）</td></tr>
-                    <tr><td>UP / DOWN</td><td>在历史里翻看</td></tr>
-                    <tr><td><code>6</code> / <code>9</code></td><td>TDCS 字段翻页（3 页：车次/机型/公里/速度；总重/计长/辆数/车站/区段/交路；司机/状态/信号/种类/本补）</td></tr>
-                    <tr><td>EXIT</td><td>历史里回主页；主页退出 App</td></tr>
-                </table>
-                <h3>常见情况</h3>
-                <table class="railrx-keys">
-                    <tr><th>现象</th><th>说明</th></tr>
-                    <tr><td>一直 <code>WAIT</code></td><td>按 <code>1</code> 打开扬声器，确认有信号</td></tr>
-                    <tr><td>某字段显示 <code>-</code> 或 <code>?</code></td><td>报文弱或有误码，该字段没解出来，属正常</td></tr>
-                </table>
             </section>
 
             <section class="log-container" aria-labelledby="logTitle">

@@ -358,6 +358,8 @@ K10 标签的「刷写字库、车次车型数据表」（`data-route="k10assets
   Data[1] 为模式（0 头页 / 2 擦 map 页），`0x0734` 逻辑偏移写、`0x0760` 逻辑读、
   `0x0736` 校验。`js/serial.js` 为此新增了 `appEraseMode` / `appReadChunk` /
   `appSetOrder`。
-- RAILRX 使用说明放在 `index.html` 的 `#railrxManual`（「显示控制台」按钮前），
+- RAILRX 使用说明是 `index.html` 中唯一的 `#railrxManual`，位于「应用」视图
+  `#apps-content` 内，`js/ui.js` 的 `applyRoute()` 在切到 `k10apps` 时把它移到
+  `#k10apps-content`，其它页面都看不到（不要放回全局的「显示控制台」前）。
   不含具体频率值；顶部写明适用固件 LBJRADIO 5.7.0 与 F4HWN 8.0.0 的
   K1 / K5/K6 V3 / K10。
