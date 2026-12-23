@@ -158,6 +158,12 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3" width="14" height="13" rx="3"/><path d="M5 10h14M9 19l-2 2M15 19l2 2"/><path d="M9.5 13h.01M14.5 13h.01"/></svg>
                 <span class="nav-item-label" data-i18n="studio_nav_train_query">运行列车查询</span>
             </a>
+            <button class="nav-item" data-route="k10apps" data-devices="k10"
+                    data-tool-view="k10apps" data-name="Apps"
+                    data-section-i18n="studio_nav_apps">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.4"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.4"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.4"/></svg>
+                <span class="nav-item-label">应用</span>
+            </button>
             <button class="nav-item" data-route="companion" data-devices="k5v1 k1v3 k10"
                     data-tool-view="companion" data-name="LBJ Firmware Companion APP"
                     data-section-i18n="studio_nav_companion">
@@ -1067,6 +1073,28 @@
             </div>
 
             <!-- ─────────── LBJ 固件伴侣 APP ─────────── -->
+            <div class="tool-view" id="k10apps-content" role="region" hidden>
+                <section class="section">
+                    <header class="app-manager-heading">
+                        <span class="app-manager-eyebrow">APP MANAGER</span>
+                        <h2>应用</h2>
+                        <p class="tab-description">K10（F4HWN 8.0.0）只提供 RAILRX 一个应用。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
+                    </header>
+                    <div class="slots-actions">
+                        <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
+                        <button type="button" class="btn" id="k10appsInstallBtn">安装 RAILRX 0.0.1</button>
+                        <button type="button" class="btn danger" id="k10appsEraseBtn">删除 RAILRX</button>
+                    </div>
+                    <p id="k10appsMeta" class="tab-description"></p>
+                    <div id="k10appsTableWrap" class="slots-table-wrap" hidden>
+                        <table class="slots-table" id="k10appsTable">
+                            <thead><tr><th>#</th><th>应用</th><th>版本</th><th>大小</th><th>页</th></tr></thead>
+                            <tbody id="k10appsTableBody"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+
             <div class="tool-view companion-view" id="companion-content" role="region" hidden>
                 <header class="companion-head">
                     <span class="companion-eyebrow">伴侣 APP</span>
@@ -1341,6 +1369,44 @@
                 </div>
             </section>
 
+            <section class="railrx-manual" id="railrxManual" aria-labelledby="railrxManualTitle">
+                <h2 id="railrxManualTitle">RAILRX APP使用说明</h2>
+                <p><strong>适用固件：</strong>LBJRADIO <strong>5.7.0</strong> 版，以及刷写 <strong>F4HWN 8.0.0</strong> 的 UV-K1、UV-K5/K6 V3、UV-K10。</p>
+                <p>RAILRX 是 LBJ / TDCS 二合一接收 App，一个 App 内按 <code>3</code> 切换两种铁路解码模式；App 启动和切换时会自动调谐并配置接收链路，退出时恢复原来的频率与设置。</p>
+                <h3>启动</h3>
+                <ul>
+                    <li>在电台 Apps 菜单里选 <strong>RAILRX</strong> 进入。</li>
+                    <li>进入后默认 LBJ 模式，自动调到 LBJ 接收频率并开始解码；</li>
+                    <li>按 <code>3</code> 切到 TDCS 模式，自动调到 TDCS 接收频率；再按 <code>3</code> 切回 LBJ。</li>
+                </ul>
+                <h3>屏幕</h3>
+<pre>LBJ              3/6      ← 当前模式 / 历史位置（第 3 条，共 6 条）
+K412 D                    ← 车次 + 方向（U = 上行，D = 下行）
+SPD 87 KM 344.7           ← 速度 km/h + 公里标（0.1 km）
+MODEL 239                 ← 机型代码
+-87dB                     ← 信号强度</pre>
+                <ul>
+                    <li>还没收到报文时显示 <code>WAIT</code>。</li>
+                    <li>公里标为 <code>-</code> 表示报文里没有或该字段没解出来；带负号表示负公里。</li>
+                    <li>TDCS 模式布局相同，第 1 行为车次类别字母 + 车次号。</li>
+                </ul>
+                <h3>按键</h3>
+                <table class="railrx-keys">
+                    <tr><th>键</th><th>作用</th></tr>
+                    <tr><td><code>1</code></td><td>开关扬声器</td></tr>
+                    <tr><td><code>3</code></td><td>切换 LBJ / TDCS（同时自动切频率）</td></tr>
+                    <tr><td><code>4</code></td><td>进入历史（最近 6 条，新→旧）</td></tr>
+                    <tr><td>UP / DOWN</td><td>在历史里翻看</td></tr>
+                    <tr><td>EXIT</td><td>历史里回主页；主页退出 App</td></tr>
+                </table>
+                <h3>常见情况</h3>
+                <table class="railrx-keys">
+                    <tr><th>现象</th><th>说明</th></tr>
+                    <tr><td>一直 <code>WAIT</code></td><td>按 <code>1</code> 打开扬声器，确认有信号</td></tr>
+                    <tr><td>某字段显示 <code>-</code> 或 <code>?</code></td><td>报文弱或有误码，该字段没解出来，属正常</td></tr>
+                </table>
+            </section>
+
             <section class="log-container" aria-labelledby="logTitle">
                 <h2 class="sr-only" id="logTitle" data-i18n="logTitle">Console</h2>
                 <div class="log-header"><button class="log-toggle" id="logToggle" type="button" aria-expanded="false" data-i18n="logShow">Show Console</button></div>
@@ -1389,6 +1455,7 @@
 <script src="js/view-k5tdcs.js"></script>
 <script src="js/view-slots.js"></script>
 <script src="js/view-apps.js"></script>
+<script src="js/view-k10apps.js"></script>
 <script src="js/view-calibration.js"></script>
 <script src="js/view-channels.js"></script>
 <script src="js/view-companion.js?v=2"></script>

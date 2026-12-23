@@ -56,6 +56,10 @@
     const MSG_APP_ERASE = 0x0732, MSG_APP_ERASE_RESP = 0x0733;
     const MSG_APP_WRITE = 0x0734, MSG_APP_WRITE_RESP = 0x0735;
     const MSG_APP_VALIDATE = 0x0736, MSG_APP_VALIDATE_RESP = 0x0737;
+    // Upstream v8 pool (F4HWN 8.0.0 / UV-K10): logical read through the map and
+    // the persistent logical App Index order.
+    const MSG_APP_READ = 0x0760, MSG_APP_READ_RESP = 0x0761;
+    const MSG_APP_ORDER = 0x076A, MSG_APP_ORDER_RESP = 0x076B;
 
     const OBFUS_TBL = new Uint8Array([
         0x16, 0x6c, 0x14, 0xe6, 0x2e, 0x91, 0x0d, 0x40,
@@ -783,6 +787,41 @@
         return exchange(MSG_APP_VALIDATE, Uint8Array.of(slot), MSG_APP_VALIDATE_RESP, 20000);
     }
 
+    // Upstream v8 0x0732: Data[1] selects what is erased: 0 = the header page
+    // (settings kept), 1 = the exact slot, 2 = the pages the map lists.
+    function appEraseMode(slot, timestamp, mode) {
+        const data = new Uint8Array(6);
+        data[0] = slot;
+        data[1] = mode;
+        new DataView(data.buffer).setUint32(2, timestamp, true);
+        return exchange(MSG_APP_ERASE, data, MSG_APP_ERASE_RESP, 30000);
+    }
+
+    // Upstream v8 0x0760: read at a logical slot offset through the page map.
+    // Reply: slot, status, length (u16), offset (u32), data.
+    async function appReadChunk(slot, offset, length, timestamp) {
+        const data = new Uint8Array(12);
+        const view = new DataView(data.buffer);
+        data[0] = slot;
+        view.setUint32(2, offset, true);
+        view.setUint16(6, length, true);
+        view.setUint32(8, timestamp, true);
+        const reply = await exchange(MSG_APP_READ, data, MSG_APP_READ_RESP, 3000);
+        if (!reply || reply.length < 8 || reply[1] !== 0) {
+            throw new Error(`Read failed at slot ${slot} offset 0x${offset.toString(16)}`);
+        }
+        const rv = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
+        return reply.slice(8, 8 + Math.min(rv.getUint16(2, true), length));
+    }
+
+    function appSetOrder(slot, order, timestamp) {
+        const data = new Uint8Array(6);
+        data[0] = slot;
+        data[1] = order;
+        new DataView(data.buffer).setUint32(2, timestamp, true);
+        return exchange(MSG_APP_ORDER, data, MSG_APP_ORDER_RESP, 10000);
+    }
+
     // ---- DFU flashing --------------------------------------------------------
 
     /* The bootloader announces itself with 0x0518 every ~100 ms. Five messages
@@ -1177,8 +1216,11 @@
         slotValidate,
         appInfo,
         appErase,
+        appEraseMode,
         appWriteChunkRetry,
         appValidate,
+        appReadChunk,
+        appSetOrder,
         waitForBootloader,
         performHandshake,
         programFirmware,

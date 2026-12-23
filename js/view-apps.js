@@ -501,7 +501,132 @@
         renderTable();
     }
 
+    // ---- Pooled apps (header version 2, LBJRADIO 5.7.0+) --------------------
+    // The code lives in pages 98..139 (0x164000..0x18DFFF) listed by the map at
+    // header-page 0x64; 0x0734 writes physically, so the pages are erased and
+    // programmed through the raw external-flash commands (0x073A/0x073C), the
+    // same sequence tools/install_app.py runs. The train-type tables and the
+    // fonts are outside the block and the firmware refuses a map listing them.
+
+    const POOL_BASE = 0x102000;
+
+    function slotBaseOf(slot) {
+        return POOL_BASE + slot * format.APP_SLOT_STRIDE;
+    }
+
+    function pageBaseOf(page) {
+        return POOL_BASE + page * 0x1000;
+    }
+
+    async function readPoolMap(slot, timestamp) {
+        const base = slotBaseOf(slot);
+        const head = await serial.readExternalFlashChunk(base + format.APP_MAP_OFFSET, 4, timestamp);
+        const count = head[2];
+        if (!count || count > format.APP_MAP_MAX) return null;
+        const rest = await serial.readExternalFlashChunk(
+            base + format.APP_MAP_OFFSET + 4, 2 * count, timestamp);
+        return Array.from({ length: count }, (_, i) => rest[i * 2] | (rest[i * 2 + 1] << 8));
+    }
+
+    async function usedPoolPages(timestamp) {
+        const used = new Set();
+        for (const [slot, header] of headers) {
+            if (statuses.get(slot) !== 0 || !header) continue;
+            if (header.hdrVersion === format.APP_HDR_POOLED) {
+                try {
+                    const pages = await readPoolMap(slot, timestamp);
+                    if (pages) pages.forEach(page => used.add(page));
+                } catch (error) {
+                    if (error?.code === "UVSTUDIO_SERIAL_SESSION_CHANGED" || !serial.isConnected()) throw error;
+                }
+            } else {
+                used.add(slot * 2 + 1);          // classic slot: code in the next page
+            }
+        }
+        return used;
+    }
+
+    async function writePooledApp(slot, parts, header, operationName) {
+        const token = ui.beginOperation(operationName, { critical: true });
+        if (!token) return false;
+        ui.showLog();
+        ui.setProgressVisible(true);
+        ui.updateProgress(0);
+        let ok = false;
+
+        try {
+            await connectIfNeeded();
+            const device = await serial.requestDeviceInfo();
+            const timestamp = device.timestamp;
+            const need = Math.ceil(parts.code.length / 0x1000);
+            const used = await usedPoolPages(timestamp);
+            const free = [];
+            for (let p = format.APP_POOL_PAGE_FIRST; p <= format.APP_POOL_PAGE_LAST; p++) {
+                if (!used.has(p)) free.push(p);
+            }
+            if (free.length < need) {
+                throw new Error(t("appTooBig"));
+            }
+            const pages = free.slice(0, need);
+            const base = slotBaseOf(slot);
+            const total = parts.code.length + parts.assets.length || 1;
+
+            ui.log(t("appErasing", appSlotLabel(slot)), "info");
+            await serial.eraseExternalFlashSector(base, timestamp);
+            for (const p of pages) await serial.eraseExternalFlashSector(pageBaseOf(p), timestamp);
+
+            ui.log(t("appInstalling", appSlotLabel(slot)), "info");
+            let done = 0;
+            let painted = -1;
+            const writeAt = async (address, bytes) => {
+                for (let off = 0; off < bytes.length; off += format.APP_WRITE_CHUNK) {
+                    const chunk = bytes.subarray(off, Math.min(off + format.APP_WRITE_CHUNK, bytes.length));
+                    await serial.writeExternalFlashChunk(address + off, chunk, timestamp);
+                    done += chunk.length;
+                    const rounded = ui.updateProgress((done / total) * 90);
+                    if (rounded !== painted) { painted = rounded; void ui.paint(); }
+                }
+            };
+
+            await serial.writeExternalFlashChunk(
+                base + format.APP_MAP_OFFSET, format.appPoolMapBytes(pages), timestamp);
+            if (parts.assets.length) await writeAt(base + format.APP_ASSET_OFFSET, parts.assets);
+            for (let i = 0; i < need; i++) {
+                const part = parts.code.subarray(i * 0x1000, Math.min((i + 1) * 0x1000, parts.code.length));
+                await writeAt(pageBaseOf(pages[i]), part);
+            }
+            await serial.writeExternalFlashChunk(base, parts.header, timestamp);   // committed last
+
+            ui.updateProgress(97);
+            await ui.paint();
+            ui.log(t("appVerifying", appSlotLabel(slot)), "info");
+            const verdict = format.parseAppValidate(await serial.appValidate(slot));
+            const verdictStatus = verdict ? verdict.status : 0xFF;
+            if (verdictStatus !== 0 && !format.APP_STATUS_INCOMPATIBLE.has(verdictStatus)) {
+                throw new Error(t("error", t(format.statusKey(format.APP_STATUS_KEYS, verdictStatus))));
+            }
+            ui.updateProgress(100);
+            ui.log(t("appInstalled", appSlotLabel(slot)), "success");
+            await refreshSlot(slot);
+            compat.set(slot, verdictStatus);
+            renderTargets();
+            renderTable();
+            ok = true;
+            setTimeout(() => ui.setProgressVisible(false), 1200);
+        } catch (error) {
+            ui.setProgressVisible(false);
+            ui.log(t("appsError", error?.message ?? String(error)), "error");
+        } finally {
+            ui.endOperation(token);
+        }
+        return ok;
+    }
+
     async function writeApp(slot, parts, operationName) {
+        const header = format.parseAppHeader(parts.header);
+        if (header && header.hdrVersion === format.APP_HDR_POOLED) {
+            return writePooledApp(slot, parts, header, operationName);
+        }
         const token = ui.beginOperation(operationName, { critical: true });
         if (!token) return false;
         ui.showLog();

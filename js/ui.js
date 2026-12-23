@@ -10,7 +10,7 @@
     "use strict";
 
     const VERSION = "0.26";
-    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "companion"];
+    const ROUTES = ["guide", "calibration", "flash", "font", "slots", "apps", "channels", "lbj-log", "k5tdcs", "k10apps", "companion"];
 
     const serial = window.LBJSerial;
     const controller = window.UVStudioSerial;

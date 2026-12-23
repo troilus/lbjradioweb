@@ -56,6 +56,26 @@
   const APP_WRITE_CHUNK = 128;
   const APP_MAGIC = 0x31504146;      // "FAP1" little-endian
   const APP_FLAG_COMMITTED = 1;
+  // Header version 2 (v5.7 pooled storage): the code lives in pool pages its
+  // map lists (the one resource-free block 0x164000..0x18DFFF, pages 98..139).
+  const APP_HDR_POOLED = 2;
+  const APP_FLAG_PAGED = 0x1000;
+  const APP_MAP_OFFSET = 0x64;
+  const APP_MAP_MAX = 64;
+  const APP_POOL_PAGE_FIRST = 98;
+  const APP_POOL_PAGE_LAST = 139;
+  const APP_POOL_MAX_CODE = APP_MAP_MAX * 0x1000;
+
+  // app_map_t: crc (low 16 bits of the CRC-32 of what follows), count, reserved,
+  // then count 16-bit pool page numbers.
+  function appPoolMapBytes(pages) {
+    const map = new Uint8Array(4 + 2 * pages.length);
+    const view = new DataView(map.buffer);
+    map[2] = pages.length;
+    pages.forEach((page, index) => view.setUint16(4 + 2 * index, page, true));
+    view.setUint16(0, crc32(map.subarray(2)) & 0xFFFF, true);
+    return map;
+  }
 
   // APP_ERR_* (0..9) -> locale keys.
   const APP_STATUS_KEYS = [
@@ -256,7 +276,8 @@
     const code = bytes.subarray(APP_HDR_SIZE, codeEnd);
     const assets = bytes.subarray(codeEnd);
     if (assets.length !== header.assetSize) return { error: 'appBadFile' };
-    if (code.length > APP_CODE_MAX || assets.length > APP_ASSET_MAX) {
+    const codeMax = header.hdrVersion === APP_HDR_POOLED ? APP_POOL_MAX_CODE : APP_CODE_MAX;
+    if (code.length > codeMax || assets.length > APP_ASSET_MAX) {
       return { error: 'appTooBig' };
     }
     return {
@@ -354,6 +375,8 @@
     APP_HDR_SIZE, APP_IMG_OFFSET, APP_ASSET_OFFSET, APP_ASSET_MAX, APP_CODE_MAX,
     APP_WRITE_CHUNK, APP_MAGIC, APP_FLAG_COMMITTED, APP_STATUS_KEYS,
     APP_STATUS_INCOMPATIBLE,
+    APP_HDR_POOLED, APP_FLAG_PAGED, APP_MAP_OFFSET, APP_MAP_MAX,
+    APP_POOL_PAGE_FIRST, APP_POOL_PAGE_LAST, APP_POOL_MAX_CODE, appPoolMapBytes,
     parseAppHeader, parseAppInfo, parseAppValidate, splitAppImage,
     // versions & formatting
     compareVersions, compareVersionDesc, firmwareVersionFromName,

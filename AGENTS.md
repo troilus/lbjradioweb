@@ -329,3 +329,22 @@ App 的 `versionName` 一致；升版本时新增文件，不要覆盖旧包。A
 `0x010000`）和 K5/K6 V1（`0x1E00`）共用同一张表，块内偏移一样，只有基址不同。
 字段名和偏移来自固件 `SETTINGS_LoadCalibration()` 与这套固件的 CHIRP 模块，
 改字段先核对那两处。页面是中文单语，文案直接写在模块里，不经过 `locales/`。
+
+## RAILRX 应用与 K10 应用页
+
+- `archive/apps/RAILRX.v0.0.1.app` 是 LBJ + TDCS 二合一的分页 App（header v2，
+  `codeSize` 5844，2 个代码页），同一份文件适用于 LBJRADIO 5.7.0 的 K1/K5 V3 与
+  F4HWN 8.0.0 的 K1、K5/K6 V3、K10（VMA/API 5/128×64 相同）。
+- K1 标签的「应用」（`js/view-apps.js`）遇到 header v2 时走 `writePooledApp`：
+  代码页只能取 `0x164000..0x18DFFF`（页 98..139，避开 `0x162000` 车型表与
+  `0x18E000` 字库），用 `0x073A/0x073C` 原始擦写（固件的 `0x0734` 仍是物理写），
+  写 map（`0x64`，`format.appPoolMapBytes`）→ 资源 → 代码 → header 最后。
+- K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）只列 RAILRX，
+  按上游 F4HWN 8.0.0 的池协议安装：192 槽（`0x2EC000 + n*4 KiB`）、384 页
+  （0..255 从 `0x2EC000` 上行，256..383 从 `0x160000` 下行），`0x0732` 的
+  Data[1] 为模式（0 头页 / 2 擦 map 页），`0x0734` 逻辑偏移写、`0x0760` 逻辑读、
+  `0x0736` 校验。`js/serial.js` 为此新增了 `appEraseMode` / `appReadChunk` /
+  `appSetOrder`。
+- RAILRX 使用说明放在 `index.html` 的 `#railrxManual`（「显示控制台」按钮前），
+  不含具体频率值；顶部写明适用固件 LBJRADIO 5.7.0 与 F4HWN 8.0.0 的
+  K1 / K5/K6 V3 / K10。
