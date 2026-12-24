@@ -1,9 +1,9 @@
 {
-  "version": "0.1.5",
-  "versionCode": 23,
-  "published": "2026-12-22",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.5.apk",
+  "version": "0.1.6",
+  "versionCode": 24,
+  "published": "2026-12-24",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.6.apk",
   "notes": [
-    "修复线路容错匹配与旧数据导入清洗"
+    "新增K10支持。"
   ]
 }
