@@ -4,6 +4,7 @@
   "published": "2026-12-24",
   "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.6.apk",
   "notes": [
-    "新增K10支持。"
+    "新增K10支持。",
+    "修复 K10 蓝牙握手收不到 0x02BD。"
   ]
 }
