@@ -38,6 +38,9 @@
     // ---- Selection ----------------------------------------------------------
 
     function changelogKeyForEntry(entry) {
+        if (entry && entry.base === "k10.railradio" && entry.version === "0.0.4") {
+            return "flashChangelogK10V004";
+        }
         if (entry && entry.base === "k10.railradio" && entry.version === "0.0.3") {
             return "flashChangelogK10V003";
         }

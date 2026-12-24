@@ -802,7 +802,7 @@
                         <option value="" disabled selected data-i18n="flash_catalog_placeholder">— Select a version —</option>
                     </select>
                 </section>
-                <p class="firmware-changelog" id="firmwareChangelog" data-i18n="flashChangelogK10V003" hidden>0.0.3:  支持中文信道名称、设置菜单显示，新增蓝牙支持(伴侣APP及网页)，GPS和蓝牙开关可绑定快捷键、UI bug修复、时钟显示</p>
+                <p class="firmware-changelog" id="firmwareChangelog" data-i18n="flashChangelogK10V004" hidden>0.0.4: 精简代码（全波段收音机去【应用】安装Broadcast APP）</p>
                 <p class="catalog-or" id="firmwareCatalogOr" data-i18n="flash_catalog_or" hidden>or load a local file</p>
 
                 <section class="section" aria-labelledby="labelFirmwareFile">
@@ -1124,7 +1124,7 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
                     <header class="app-manager-heading">
                         <span class="app-manager-eyebrow">APP MANAGER</span>
                         <h2>应用</h2>
-                        <p class="tab-description">K10 应用：RAILRX（LBJ/TDCS 接收）与 GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
+                        <p class="tab-description">K10 应用：Broadcast（FM/AM 广播）与 GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
                     </header>
                     <div class="slots-actions">
                         <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
@@ -1138,6 +1138,7 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
                             <tbody id="k10appsTableBody"></tbody>
                         </table>
                     </div>
+                    <p class="tab-description"><strong>Broadcast 使用：</strong>FM 固定 87.5–108 MHz，AM 支持 LW/MW/SW；<code>F + BAND</code> 切换 FM/AM，<code>A/B</code> 在 FM 下切换 BK1080/Si4732（AM 下切换步进），<code>*</code> 手动扫描到下一个电台。没有信道存储，也没有 <code>F + *</code> 自动扫描。安装后在 <code>F + 7</code> 应用菜单启动。</p>
                     <p class="tab-description"><strong>GPSInfo 使用：</strong>仅适用于带 GNSS 的 UV-K10 Pro，先在电台菜单开启 GPS；在 Apps 菜单选择 GPSInfo 启动。位置页显示本地日期时间、纬度/经度/海拔和卫星数；按 <code>MENU</code> 或 <code>*</code> 切到天空图与各系统信号页，<code>UP</code>/<code>DOWN</code> 选择卫星，<code>EXIT</code> 逐级返回并退出。无 GNSS 时显示 <code>NO GNSS</code>。</p>
                 </section>
             </div>

@@ -3,6 +3,7 @@ window.UVSTUDIO_LOCALES.en = {
   "flash_catalog_label": "Official F4HWN firmware",
   "flash_catalog_placeholder": "— Select a version —",
   "flash_catalog_or": "or load a local file",
+  "flashChangelogK10V004": "0.0.4: slimmer code; for the all-band radio install the Broadcast app from Apps",
   "flashChangelogK10V003": "0.0.3:  Chinese channel names and settings-menu display; Bluetooth support (companion app and web page); GPS and Bluetooth switches bindable to side keys; UI bug fixes; clock display",
   "slot_catalog_label": "Multiboot-compatible F4HWN firmware",
   "title": "UVTools2",

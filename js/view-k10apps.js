@@ -1,4 +1,4 @@
-/* K10 Apps — RAILRX and GPSInfo, installed through upstream F4HWN 8.0.0's
+/* K10 Apps — Broadcast and GPSInfo, installed through upstream F4HWN 8.0.0's
  * app pool (384 pages, 192 header slots). */
 ;(function () {
     "use strict";
@@ -20,7 +20,7 @@
     const tableBody = document.getElementById("k10appsTableBody");
 
     const APPS = [
-        { name: "RAILRX", file: "RAILRX.v0.0.2.app", version: "0.0.2", label: "RAILRX 0.0.2" },
+        { name: "Broadcast", file: "Broadcast.v0.5.app", version: "0.5", label: "Broadcast 0.5" },
         { name: "GPSInfo", file: "GPSInfo.v1.0.app", version: "1.0", label: "GPSInfo 1.0" }
     ];
 
@@ -195,7 +195,12 @@
             const parts = format.splitAppImage(bytes);
             if (parts.error) throw new Error(t(parts.error));
             const header = format.parseAppHeader(parts.header);
-            const need = Math.ceil(parts.code.length / POOL.sector);
+            /* The map lists C code pages + A asset pages + L log pages. The app
+             * log is declared in APP_FLAG_LOG (bits 4-7); Broadcast v0.5 uses
+             * two log sectors for its resume record. */
+            const codeSectors = Math.ceil(parts.code.length / POOL.sector);
+            const logSectors = (header.flags >> 4) & 0x0F;
+            const need = codeSectors + logSectors;
 
             const usedPages = new Set();
             for (const [, pages] of slotPages) {
