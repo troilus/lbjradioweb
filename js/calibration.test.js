@@ -19,6 +19,8 @@ function loadSerial() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
+    fs.readFileSync(path.join(__dirname, 'k5-firmware.js'), 'utf8'), sandbox);
+  vm.runInContext(
     fs.readFileSync(path.join(__dirname, 'serial.js'), 'utf8'), sandbox);
   return sandbox.window.LBJSerial;
 }
@@ -70,12 +72,28 @@ test('K10 bootloader packets use CRC16/X25 and the 120 KiB padded region', () =>
 
   const fs = require('node:fs');
   const path = require('node:path');
-  const k10 = new Uint8Array(fs.readFileSync(
-    path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.2.bin')));
-  const prepared = serial.prepareK10Firmware(k10);
-  assert.equal(prepared.image.length, serial.K10_APP_SIZE);
-  assert.equal(prepared.totalBlocks, 480);
-  assert.equal(prepared.image[prepared.originalLength], 0xFF);
+  const rawPath = path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.2.bin');
+  const packedPath = path.join(__dirname, '..', 'archive', 'k10.railradio.v0.0.3.bin');
+  const raw = new Uint8Array(fs.readFileSync(rawPath));
+  const preparedRaw = serial.prepareK10Firmware(raw);
+  assert.equal(preparedRaw.image.length, serial.K10_APP_SIZE);
+  assert.equal(preparedRaw.totalBlocks, 480);
+  assert.equal(preparedRaw.originalLength, raw.length);
+  assert.equal(preparedRaw.image[preparedRaw.originalLength], 0xFF);
+
+  const packed = new Uint8Array(fs.readFileSync(packedPath));
+  const preparedPacked = serial.prepareK10Firmware(packed);
+  assert.equal(preparedPacked.image.length, serial.K10_APP_SIZE);
+  assert.equal(preparedPacked.totalBlocks, 480);
+  assert.ok(preparedPacked.originalLength < packed.length);
+  assert.equal(preparedPacked.image[preparedPacked.originalLength], 0xFF);
+  // The packed archive and a freshly packed raw image decode identically.
+  const codec = require('./k5-firmware.js');
+  const unpacked = codec.unpack(packed);
+  assert.equal(unpacked.version, '*RAILRADIO 0.0.3');
+  assert.deepEqual(Array.from(preparedPacked.image.slice(0, unpacked.image.length)),
+    Array.from(unpacked.image));
+  assert.equal(codec.pack(unpacked.image, unpacked.versionBlock).length, packed.length);
 
   const k1 = new Uint8Array(fs.readFileSync(
     path.join(__dirname, '..', 'archive', 'LBJRADIO-cn.v5.6.21.bin')));

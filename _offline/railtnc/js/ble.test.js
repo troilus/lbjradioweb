@@ -288,3 +288,222 @@ test('K 头适配器：轮询整包写出，20 B 分片的 0x0741 能解出记�
   assert.equal(radio.notifyChar.stopCount, 1);
   assert.equal(radio.device.disconnected, true);
 });
+
+/* ------------------------- K10 stock (vendor) ---------------------------- */
+
+const K = require('./stock.js');
+
+/* K10's own module: FF12, FFF2 write + writeWithoutResponse, FFF3 notify.
+ * It speaks the vendor protocol only (plain frames, CRC-8408).  The real
+ * module drops a Write Request (ack) and only forwards Write Without
+ * Response (measured over PC BLE 2026-12-24), so the fake ignores ack
+ * writes and records which method the page actually used. */
+function makeK10StockRadio() {
+  const writes = [];
+  const radio = { writes, writeTypes: [] };
+
+  const writeChar = makeChar('fff2', { write: true, writeWithoutResponse: true }, (pkt) => {
+    writes.push(pkt);
+    /* Chunked writes arrive in pieces; reassemble before dispatching. */
+    radio.rx = (radio.rx || new Uint8Array(0));
+    const buf = new Uint8Array(radio.rx.length + pkt.length);
+    buf.set(radio.rx, 0);
+    buf.set(pkt, radio.rx.length);
+    radio.rx = buf;
+    if (buf.length < 4) return;
+    const n = buf[2] | (buf[3] << 8);
+    if (buf.length < n + 8) return;
+    radio.rx = new Uint8Array(0);
+    const cmd = buf[4] | (buf[5] << 8);
+    if (cmd === K.MSG_HANDSHAKE) {
+      const ver = new Uint8Array(24);
+      const text = 'BD8CKF v0.0.3';
+      for (let i = 0; i < text.length; i++) ver[i] = text.charCodeAt(i);
+      ver[18] = 2;
+      ver[19] = 2;
+      radio.notify( K.makePacket(K.MSG_HANDSHAKE_RESP, ver));
+    } else if (cmd === K.MSG_MONITOR) {
+      const rec = lbjRecord(0x1234000, 3, '  503  41   181');
+      const body = [rec.length, 0, 0, -80 & 0xFF].concat(rec);
+      radio.notify(K.makePacket(K.MSG_MONITOR_RESP, body));
+    }
+  });
+  const notifyChar = makeChar('fff3', { notify: true });
+
+  /* Record which write method the page chose: the module forwards only the
+   * no-response one and silently drops the ack write. */
+  const nrWrite = writeChar.writeValueWithoutResponse;
+  writeChar.writeValue = async () => {
+    radio.writeTypes.push('ack');
+  };
+  writeChar.writeValueWithoutResponse = async (v) => {
+    radio.writeTypes.push('nr');
+    return nrWrite(v);
+  };
+
+  radio.notify = (bytes) => notifyChar.notify(bytes);
+  radio.device = makeDevice([
+    makeService('ff12', [writeChar, notifyChar]),
+  ], 'UV-K10');
+  radio.writeChar = writeChar;
+  radio.notifyChar = notifyChar;
+  return radio;
+}
+
+test('K10 原厂：FF12 选 FFF2/FFF3，握手 0x02BC 发出、0x02BD 解出机型', async () => {
+  const radio = makeK10StockRadio();
+  const link = await B.connect({ device: radio.device, onData: () => {} });
+
+  assert.equal(link.dialect, 'k10');
+  assert.equal(link.writeUuid, FULL('fff2'));
+  assert.equal(link.notifyUuid, FULL('fff3'));
+  assert.equal(link.chunkSize, 20);
+  /* The module forwards only Write Without Response; a Write Request (ack)
+   * succeeds at GATT but is dropped before reaching the radio. */
+  assert.equal(link.writeType, 'nr');
+
+  let msg = null;
+  const parser = new K.Parser((cmd, data) => { msg = { cmd, data }; });
+  link.notifyChar = radio.notifyChar;
+  radio.notifyChar.addEventListener('characteristicvaluechanged', (ev) => {
+    const v = ev.target.value;
+    parser.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+  });
+  await radio.notifyChar.startNotifications();
+
+  await link.write(K.handshakePacket(0x4B313050, 0x11223344));
+  assert.equal(radio.writes.length, 1);
+  assert.equal(radio.writes[0].length, 20);
+  assert.deepEqual(radio.writeTypes, ['nr']);
+
+  assert.equal(msg.cmd, K.MSG_HANDSHAKE_RESP);
+  assert.equal(msg.data[18], 2);
+  assert.equal(msg.data[19], 2);
+  await link.close();
+});
+
+test('K10 原厂：超过 20 B 的写入按 MTU-23 分片，收端拼回一帧', async () => {
+  const radio = makeK10StockRadio();
+  const link = await B.connect({ device: radio.device, onData: () => {} });
+
+  /* A 24-byte command (0x02C3 flash read is 24 B) must be split 20 + 4. */
+  const frame = new Uint8Array(24);
+  frame[0] = 0xAB; frame[1] = 0xCD;
+  frame[2] = 16; frame[3] = 0;
+  frame[4] = 0xC3; frame[5] = 0x02;
+  frame[6] = 12; frame[7] = 0;
+  await link.write(frame);
+  assert.deepEqual(radio.writes.map((c) => c.length), [20, 4]);
+  await link.close();
+});
+
+test('K10 原厂：20 B 分片的 0x0744 推送能解出一条 LBJ 页', async () => {
+  const radio = makeK10StockRadio();
+  const link = await B.connect({ device: radio.device, onData: () => {} });
+
+  const got = [];
+  const parser = new K.Parser((cmd, data) => got.push({ cmd, data }));
+  radio.notifyChar.addEventListener('characteristicvaluechanged', (ev) => {
+    const v = ev.target.value;
+    parser.push(new Uint8Array(v.buffer, v.byteOffset, v.byteLength));
+  });
+  await radio.notifyChar.startNotifications();
+
+  await link.write(K.monitorPacket());
+  assert.equal(radio.writes[0].length, 12);
+  assert.equal(got.length, 1);
+  assert.equal(got[0].cmd, K.MSG_MONITOR_RESP);
+  const st = V.status(got[0].data);
+  const recs = V.records(got[0].data, st.len);
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].bcd, '  503  41   181');
+  await link.close();
+});
+
+/* ------------------------------ DX32 profile ----------------------------- */
+
+/* DX32-PS1AT: FF00 with FF02 write / FF01 notify, no 0xAE10 at all.  The
+ * loopback pair is listed first on purpose. */
+function makeDx32Radio() {
+  const writes = [];
+  const radio = { writes, loopbackWrites: 0 };
+  const loopWrite = makeChar('ae01', { writeWithoutResponse: true },
+    () => { radio.loopbackWrites++; });
+  const loopNotify = makeChar('ae02', { notify: true });
+  const writeChar = makeChar('ff02', { writeWithoutResponse: true },
+    (pkt) => { writes.push(pkt); });
+  const notifyChar = makeChar('ff01', { notify: true });
+  radio.device = makeDevice([
+    makeService('ff00', [loopWrite, loopNotify, writeChar, notifyChar]),
+  ], 'DX32-PS1AT');
+  radio.writeChar = writeChar;
+  radio.notifyChar = notifyChar;
+  return radio;
+}
+
+test('DX32：只认 FF00 的 FF02/FF01，存在 AE10 也不读不写', async () => {
+  const radio = makeKheadRadio();
+  const link = await B.connect({ device: radio.device, profile: 'dx32' });
+
+  assert.equal(link.profile, 'dx32');
+  assert.equal(link.dialect, 'khead');
+  assert.equal(link.writeUuid, FULL('ff02'));
+  assert.equal(link.notifyUuid, FULL('ff01'));
+  assert.equal(link.baud, 38400);
+  assert.equal(link.chunkSize, 20);
+  /* 0xAE10 must not be touched: DX32 has no such register. */
+  assert.equal(radio.baudWrites.length, 0);
+  await link.close();
+});
+
+test('DX32：长写按 20 B 分片，片间留间隔', async () => {
+  const radio = makeDx32Radio();
+  const link = await B.connect({ device: radio.device, profile: 'dx32' });
+
+  const frame = new Uint8Array(50);
+  for (let i = 0; i < frame.length; i++) frame[i] = i;
+  await link.write(frame);
+
+  assert.deepEqual(radio.writes.map((c) => c.length), [20, 20, 10]);
+  assert.deepEqual(Array.from(radio.writes[0]).slice(0, 3), [0, 1, 2]);
+  assert.deepEqual(Array.from(radio.writes[2]).slice(0, 3), [40, 41, 42]);
+  assert.equal(radio.loopbackWrites, 0);
+  await link.close();
+});
+
+test('DX32：短写仍是一片，写入串行不重叠', async () => {
+  const radio = makeDx32Radio();
+  const link = await B.connect({ device: radio.device, profile: 'dx32' });
+
+  await Promise.all([link.write(new Uint8Array(12)), link.write(new Uint8Array(12))]);
+  assert.equal(radio.writes.length, 2);
+  assert.deepEqual(radio.writes.map((c) => c.length), [12, 12]);
+  await link.close();
+});
+
+test('DX32：缺 FF02/FF01 直报错，不回落到 AE01/AE02 回环', async () => {
+  const loopWrite = makeChar('ae01', { writeWithoutResponse: true }, () => {});
+  const loopNotify = makeChar('ae02', { notify: true });
+  const device = makeDevice([
+    makeService('ff00', [loopWrite, loopNotify]),
+  ], 'DX32-PS1AT');
+
+  await assert.rejects(
+    B.connect({ device, profile: 'dx32' }),
+    /DX32.*0xFF02.*0xFF01.*0xAE01/,
+  );
+  assert.equal(device.disconnected, true);
+});
+
+test('DX32：有 FF02 没有 FF01 时错误里列出已有特征', async () => {
+  const writeChar = makeChar('ff02', { writeWithoutResponse: true }, () => {});
+  const device = makeDevice([
+    makeService('ff00', [writeChar]),
+  ], 'DX32-PS1AT');
+
+  await assert.rejects(
+    B.connect({ device, profile: 'dx32' }),
+    /0xFF01.*0xFF02/,
+  );
+  assert.equal(device.disconnected, true);
+});

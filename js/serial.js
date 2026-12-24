@@ -1332,6 +1332,16 @@
     function prepareK10Firmware(input) {
         const data = input instanceof Uint8Array ? input : new Uint8Array(input);
         let app = data;
+        // Official CPS images wrap the raw app in Quansheng's packed container
+        // (version block at 0x2000, XOR, trailing CRC16/XMODEM). Unpack it with
+        // the shared codec before the vector/link validation below; raw images
+        // still work for local files.
+        const codec = window.UVTOOLS_K5_FIRMWARE ||
+            (typeof globalThis !== "undefined" ? globalThis.UVTOOLS_K5_FIRMWARE : null);
+        if (codec && typeof codec.isPacked === "function" && codec.isPacked(app)) {
+            const unpacked = codec.unpack(app);
+            if (/^\*[\x20-\x7e]+$/.test(unpacked.version || "")) app = unpacked.image;
+        }
         if (app.length === K10_FULL_FLASH_SIZE) {
             app = app.slice(K10_APP_BASE - 0x08000000);
         }

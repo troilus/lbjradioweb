@@ -109,6 +109,15 @@ flash 目录据此按机型过滤（K1 隐藏 `k10.*`，K10 只显示 `k10.*`）
   1.1.10：线路容错匹配平局修正（优先前缀/最短规范名，`京沪闲`/`京沪限`→京沪，
   `津山嫌（`/`津山线e`/`津山闲`→津山）；状态升 `model: 5`，旧 model 4 只做线路
   集合清理（保留其他统计），导入旧成就数据时同样重新解析线路并清除旧线路类解锁。
+  1.1.11：蓝牙支持 K10 原厂协议（`js/stock.js`）：连接时先按 GATT 方言（`FF12` = K10
+  自带模块，`FF00`+`AE10` = K 头适配器）决定握手顺序，K10 先试原厂 `0x02BC→0x02BD`、
+  K 头先试 K5 `0x0514→0x0515`，两种都不回才是位流模式；原厂帧是 CRC-16/0x8408 明文，
+  `0x0744` 主动推送与 `0x0741` 轮询共用一份 body 解析，原厂链路轮询降到 1 s（推送优先），
+  `FF12` 的长写按 20 B 分片，原厂链路上「电台设置/信道编辑」按钮禁用（只走 K5，需 USB-C）。
+  1.1.12：K10 网页刷机支持 packed 固件（先解包再校验 K10 向量表，raw 本地文件仍可）；
+  固件列表选中 RailRadio 0.0.3 时显示更新日志；`0x0514` 时间戳改用 Unix 秒给固件对时。
+  根因修正：`FFF2` 只转发 Write Without Response（Write Request 被模块静默丢弃），
+  K10 一律先发无回执写，特性不支持（NotSupportedError）时才退回 ack；`link.writeType` 会打进调试日志。
 - 车次/线路资料不进仓库：脚本每次从 `https://cr.xanyi.eu.org/` 拉最新的 `routes.js`
   （8.5 MB）/ `meta.js`（1.1 MB）打进 ZIP 的 `data/`，页面由 `ensureMapData()` 以
   `<script src="data/...">` 注入（file:// 下 fetch/XHR 会被拦）。ZIP 约 1.7 MB；
@@ -136,6 +145,19 @@ flash 目录据此按机型过滤（K1 隐藏 `k10.*`，K10 只显示 `k10.*`）
   注：UV-5R 不说 `0x0514`（它用 `50 BB FF 20 12 07 25` → `06`、`02` → `AA 30 76
   04 00 05 20 DD`、`'S'/'X'` 读写），拿 `0x0514` 去敲 5R 拿到的 0 回包不算证据。
 
+- **K10 自带蓝牙与网页的原厂协议支持**：K10 固件的蓝牙只收原厂明文帧
+  `AB CD | n u16 | payload(cmd u16 + len u16 + body) | CRC-16/0x8408 | DC BA`
+  （`_offline/railtnc/js/stock.js`），没有 XOR，也没有 2 字节对齐填充；`0x0514/0x051B`
+  在蓝牙上不响应，同一台机器走 USB-C 时仍是 K5 协议。页面 `identify()` 先看 GATT 方言
+  （`FF12` 先原厂、`FF00` 先 K5），失败再试另一种，都不回才切位流模式；握手回包
+  body[18..19] = `2/2` 即 `HardwareModel`/`CalibrationFormat` = UV-K10 Pro。解码页由固件
+  `0x0744` 主动推送（body 与 `0x0741` 完全相同），`0x0740` 只是兜底：固件在回包排队
+  （`K10_BLE_TxBusy`）时直接丢推送，所以原厂链路轮询放慢到 1 s。主机→电台的原厂帧都很短
+  （`0x02BC` 20 B、`0x0740` 12 B），超过 20 B 必须由 `ble.js` 按 MTU-23 分片。
+  **`FFF2` 只转发 Write Without Response**：Write Request（ack）在 GATT 层成功但模块
+  不送给电台（2026-12-24 PC BLE 实测：0x02BC/0x0740 用 ack 写 0 通知，Write Command
+  立即回 0x02BD/0x0741）。`ble.js` 的规则是 K10 及 K 头先发无回执写，只有特性没有
+  `writeValueWithoutResponse`（或抛出异常）时才退回 ack；`link.writeType` 会打进调试日志。
 - **TDCS 合并**：一个车次号一张卡，不限时间（和 Android 一致）；最新一帧整帧覆盖
   速度/公里标/车站等字段，车次种类只在新帧解出可打印字符时覆盖；`hits` 累加。
   页面加载 localStorage 后先 `TdcsStore.coalesce()`，把旧版 500 ms 规则留下的
@@ -176,6 +198,10 @@ flash 目录据此按机型过滤（K1 隐藏 `k10.*`，K10 只显示 `k10.*`）
 末尾 CRC16）。页面用 `js/k5-firmware.js` 识别并先解包再写，所以文件名和版本号不变，
 不要加 `-packed` 后缀，否则 `catalog.js` 会出现重复版本。LBJRADIO 的 K1 镜像走
 7.00.07 DFU，保持 raw。
+K10 的 `k10.railradio.v*.bin` 同样发布 packed 镜像（v0.0.3 起）：
+官方 CPS 直接认这个格式，打包脚本在 K10 仓库 `tools/fw-pack.py`
+（`*RAILRADIO <ver>` 版本块）。网页 `prepareK10Firmware()` 先用 `k5-firmware.js`
+解包再做 K10 向量表/链接校验；选 packed 固件时“仅下载”仍保存原始 packed 文件。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收
 解码页（帧格式与 K1 相同）；没有 USB-C 数据，也没有主动 `0x0741` 推送。
 （2026-12-15 曾发布过带 K 头速率菜单的 LBJRADIO v5.6.20 与 k5lbj v1.1.3，后因

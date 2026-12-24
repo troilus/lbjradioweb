@@ -94,14 +94,14 @@
   }
 
   function devInfoPacket(encrypted, timestamp) {
-    const ts = (timestamp === undefined) ? (Date.now() >>> 0) : (timestamp >>> 0);
+    const ts = (timestamp === undefined) ? (Math.floor(Date.now() / 1000) >>> 0) : (timestamp >>> 0);
     return makePacket(MSG_DEV_INFO, new Uint8Array([
       ts & 0xFF, (ts >> 8) & 0xFF, (ts >> 16) & 0xFF, (ts >> 24) & 0xFF,
     ]), encrypted);
   }
 
   function devInfoData(timestamp) {
-    const ts = (timestamp === undefined) ? (Date.now() >>> 0) : (timestamp >>> 0);
+    const ts = (timestamp === undefined) ? (Math.floor(Date.now() / 1000) >>> 0) : (timestamp >>> 0);
     return new Uint8Array([
       ts & 0xFF, (ts >> 8) & 0xFF, (ts >> 16) & 0xFF, (ts >> 24) & 0xFF,
     ]);

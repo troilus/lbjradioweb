@@ -50,6 +50,13 @@ def inline_js(match):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", help=f"output file (default: {DEFAULT_OUT})")
+    parser.add_argument(
+        "--ble-profile",
+        choices=["dx32"],
+        help="inject window.RAILTNC_BLE_PROFILE (dx32 = DX32-PS1AT FF00/FF02/FF01, "
+             "no 0xAE10, 20-byte chunked writes); use --out tnc/indextest.html "
+             "to keep the live page untouched",
+    )
     args = parser.parse_args()
 
     html = read_text(SRC / "index.html")
@@ -59,6 +66,9 @@ def main():
         raise SystemExit("index.html did not contain the expected CSS/JS tags")
 
     marker = "<script>\nwindow.RAILTNC_DATA_BASE = %r;\n</script>\n" % DATA_BASE
+    if args.ble_profile:
+        marker += ("<script>\nwindow.RAILTNC_BLE_PROFILE = %r;\n</script>\n"
+                   % args.ble_profile)
     if "<head>" not in html:
         raise SystemExit("index.html has no <head>")
     html = html.replace("<head>", "<head>\n" + marker, 1)

@@ -10,6 +10,10 @@
     encrypted: true,                /* XOR key: always on VCP, probed on BLE   */
     parser: null,
     vcp: null,                      /* 0x0740 poll parser (resident firmware) */
+    stock: null,                    /* K10 stock 0x02BC/0x0740 parser (BLE)   */
+    proto: null,                    /* 'stock' | 'k5' | 'bits' after probing */
+    stockSess: 0,                   /* session u32 sent in the last 0x02BC    */
+    pushed: [],                     /* stock push keys the next poll repeats  */
     report: false,                  /* true: firmware pushes decoded pages  */
     legacy: null,                   /* bit-pipe parser while probing        */
     pollHandle: null,
@@ -35,6 +39,7 @@
     detail: { open: false, entry: null, kind: null, selected: null },
     showAll: false,
     showRawOnly: false,             /* Android default: hide raw-only cards  */
+    bleConnecting: false,           /* a Web Bluetooth connect is in flight */
     pausedHidden: false,            /* BLE poll paused while page is hidden  */
     mapCtrl: null,
     mapData: null,
@@ -563,34 +568,68 @@
     if (msgType === RailVcp.MSG_DEV_INFO_RESP) {
       /* REPLY_0514_t body: Version[16] then flags/challenge.  Show it so a K10
        * flash can be told apart from the K1 this page was first written for. */
-      let ver = '';
-      for (let i = 0; i < 16 && i < data.length; i++) {
-        const ch = data[i];
-        if (!ch) break;
-        ver += String.fromCharCode(ch);
-      }
-      state.fwVer = ver.trim();
-      state.isK10 = data.length >= 20 && data[18] === 2 && data[19] === 2;
-      debugLog.note('握手 0x0515 “' + state.fwVer + '”' + (state.isK10 ? '（UV-K10 Pro）' : ''));
-      scheduleDebug();
-      const usb = $('chip-usb');
-      if (usb && state.link) {
-        usb.textContent = linkLabel() + (state.fwVer ? ' ' + state.fwVer : '');
-        usb.classList.add('ok');
-      }
-      if (state.handshake) {
-        const done = state.handshake;
-        state.handshake = null;
-        if (state.handshakeTimer) {
-          clearTimeout(state.handshakeTimer);
-          state.handshakeTimer = null;
-        }
-        done(true);
-      }
+      acceptVersion(data, '0x0515');
       return;
     }
     if (msgType !== RailVcp.MSG_MONITOR_RESP) return;
-    replyArrived();
+    handleRailBody(data, 'poll');
+  }
+
+  /* K10 stock (vendor) protocol over BLE: 0x02BD handshake, 0x0741 poll reply,
+   * 0x0744 unsolicited push.  The body layout is the same as the K5 one, so
+   * both paths go through handleRailBody(). */
+  function onStockMessage(cmd, data) {
+    if (cmd === RailK10.MSG_HANDSHAKE_RESP) {
+      acceptVersion(data, '0x02BD');
+      return;
+    }
+    if (cmd === RailK10.MSG_PUSH) {
+      handleRailBody(data, 'push');
+      return;
+    }
+    if (cmd === RailK10.MSG_MONITOR_RESP) handleRailBody(data, 'poll');
+  }
+
+  /* Version[] + HardwareModel from either handshake.  HardwareModel 2 with
+   * CalibrationFormat 2 is the UV-K10 Pro; this is what tells a K10 module
+   * apart from a K1 behind a K-head adapter. */
+  function acceptVersion(data, idText) {
+    let ver = '';
+    for (let i = 0; i < 16 && i < data.length; i++) {
+      const ch = data[i];
+      if (!ch) break;
+      ver += String.fromCharCode(ch);
+    }
+    state.fwVer = ver.trim();
+    state.isK10 = data.length >= 20 && data[18] === 2 && data[19] === 2;
+    debugLog.note('握手 ' + idText + ' “' + state.fwVer + '”' +
+      (state.isK10 ? '（UV-K10 Pro）' : ''));
+    scheduleDebug();
+    const usb = $('chip-usb');
+    if (usb && state.link) {
+      usb.textContent = linkLabel() + (state.fwVer ? ' ' + state.fwVer : '');
+      usb.classList.add('ok');
+    }
+    if (state.handshake) {
+      const done = state.handshake;
+      state.handshake = null;
+      if (state.handshakeTimer) {
+        clearTimeout(state.handshakeTimer);
+        state.handshakeTimer = null;
+      }
+      done(true);
+    }
+    updateControls();
+  }
+
+  function recKey(r) {
+    return r.type === 'lbj'
+      ? 'l' + r.addr + ':' + r.func + ':' + r.bcd
+      : 't' + Array.prototype.join.call(r.frame, ',');
+  }
+
+  function handleRailBody(data, kind) {
+    if (kind !== 'push') replyArrived();
 
     const st = RailVcp.status(data);
     state.lastRssi = st.rssi;
@@ -614,16 +653,34 @@
     if (state.rssiHistory.length > 120) state.rssiHistory.shift();
     scheduleRender();
 
-    const records = RailVcp.records(data, st.len);
-    /* A 0x0741 that arrives while a poll is outstanding is its reply; one that
-     * arrives later came from the radio's own 10 ms push tick (v5.6.19).  The
-     * 150 ms window is the same one the Android app uses.  A K-head bridge
+    const all = RailVcp.records(data, st.len);
+    /* A stock push leaves the record in the radio's ring, so the next 0x0740
+     * poll returns it again; drop the copy the push already delivered.  The
+     * keys are cleared by the first poll reply (that reply drains the ring). */
+    let records = all;
+    if (kind === 'push' && state.proto === 'stock') {
+      for (const r of all) state.pushed.push(recKey(r));
+    } else if (kind === 'poll' && state.pushed.length) {
+      records = [];
+      for (const r of all) {
+        const at = state.pushed.indexOf(recKey(r));
+        if (at >= 0) state.pushed.splice(at, 1);
+        else records.push(r);
+      }
+      state.pushed.length = 0;
+    }
+    /* A K5 0x0741 that arrives while a poll is outstanding is its reply; one
+     * that arrives later came from the radio's own 10 ms push tick (v5.6.19).
+     * The 150 ms window is the same one the Android app uses.  A K-head bridge
      * never pushes: everything it sends answers a poll (a 152-byte reply takes
-     * ~40 ms at 38400). */
+     * ~40 ms at 38400).  The stock K10 link says it outright: 0x0744 = push,
+     * 0x0741 = the reply to our 0x0740. */
     const khead = state.link && state.link.dialect === 'khead';
-    const push = khead ? false : !(Date.now() - state.lastPollAt <= 150);
+    const push = kind === 'push' ? true
+      : (khead ? false : !(Date.now() - state.lastPollAt <= 150));
     debugLog.body({
-      push, cmd: '0741', len: st.len, drops: st.drops, mode: st.mode,
+      push, cmd: kind === 'push' ? '0744' : '0741', len: st.len,
+      drops: st.drops, mode: st.mode,
       rssi: st.rssi, recs: records.length,
       descs: records.map((r) => (r.type === 'lbj'
         ? describeLbj(r.addr, r.bcd)
@@ -1511,9 +1568,20 @@
 
   function updateControls() {
     const on = state.connected;
+    /* The LBJ/TDCS buttons write the overlay app's "RT" command; a resident
+     * firmware (K5 or the K10 stock protocol) only reports, the channel is
+     * chosen on the radio. */
+    const modeOk = on && state.proto !== 'stock';
     for (const id of ['btn-lbj', 'btn-tdcs']) {
       const el = $(id);
-      if (el) el.disabled = !on;
+      if (el) el.disabled = !modeOk;
+    }
+    const rs = $('btn-radio-settings');
+    if (rs) {
+      rs.disabled = !on || state.proto === 'stock';
+      rs.title = state.proto === 'stock'
+        ? 'K10 蓝牙只走原厂协议，本页的频道/设置编辑器需要 USB-C 连接'
+        : '电台设置 / 信道编辑';
     }
   }
 
@@ -1615,7 +1683,7 @@
    * authenticate with.  Returns the Version[] text. */
   async function beginRadioSession() {
     if (!state.link) throw new Error('未连接电台');
-    const ts = (Date.now() >>> 0);
+    const ts = (Math.floor(Date.now() / 1000) >>> 0);
     const data = await vcpRequest(RailVcp.MSG_DEV_INFO,
       RailVcp.devInfoData(ts), RailVcp.MSG_DEV_INFO_RESP, 1800);
     state.sessionTs = ts;
@@ -1789,6 +1857,15 @@
     });
   }
 
+  /* The stock K10 link pushes 0x0744 by itself and drops a push while a reply
+   * is queued (firmware K10_BLE_TxBusy).  The iOS app uses the same split:
+   * push is primary and the 0x0740 poll is a 2 s catch-up / ring drain, which
+   * also leaves the BLE TX queue free for pushes most of the time. */
+  function pollPacket() {
+    if (state.proto === 'stock') return RailK10.monitorPacket();
+    return RailVcp.monitorPacket(state.encrypted);
+  }
+
   async function poll() {
     if (!state.connected || !state.report || pollBusy) return;
     pollBusy = true;
@@ -1796,12 +1873,13 @@
     state.lastPollAt = started;
     debugLog.pollSent();
     try {
-      await sendBytes(RailVcp.monitorPacket(state.encrypted));
+      await sendBytes(pollPacket());
     } catch (e) { /* next tick retries */ }
     if (state.link && state.link.kind === 'ble') {
       await awaitPollReply(150);
+      const cycle = state.proto === 'stock' ? 2000 : 200;
       const spent = Date.now() - started;
-      if (spent < 200) await sleep(200 - spent);
+      if (spent < cycle) await sleep(cycle - spent);
     }
     pollBusy = false;
   }
@@ -1825,9 +1903,15 @@
     if (state.link.kind !== 'ble') {
       return (state.isK10 || /railradio/i.test(state.fwVer || '')) ? 'USB-C·K10' : 'USB';
     }
+    if (state.link.profile === 'dx32') return 'BLE·DX32';
     if (state.link.dialect === 'khead') return 'BLE·K头';
-    if (state.link.dialect === 'k10') return 'BLE·K10';
-    return 'BLE';
+    if (state.link.dialect === 'k10') {
+      /* The FF12 module is the K10's own, but only the handshake says which
+       * protocol the firmware behind it speaks. */
+      return state.proto === 'stock' ? 'BLE·K10'
+        : state.proto === 'k5' ? 'BLE·K5模块' : 'BLE·K10模块';
+    }
+    return state.proto === 'stock' ? 'BLE·原厂' : 'BLE';
   }
 
   /* "0000ff02-0000-1000-8000-00805f9b34fb" -> "0xFF02" for the debug log. */
@@ -1837,10 +1921,11 @@
   }
 
   function feed(bytes) {
-    /* Both parsers see the stream while the handshake decides: the resident
-     * firmware answers 0x0514, the RAIL TNC overlay app does not and keeps
-     * sending its own block stream. */
-    if (state.vcp) state.vcp.push(bytes);
+    /* One framing at a time: a stock reply only has a real CRC where the K5
+     * reply has a fixed tail, so two parsers would swallow each other's
+     * frames.  Which one is attached is decided by identify(). */
+    if (state.stock) state.stock.push(bytes);
+    else if (state.vcp) state.vcp.push(bytes);
     if (state.legacy) state.legacy.push(bytes);
   }
 
@@ -1857,13 +1942,23 @@
       encrypted: state.encrypted, onBad: badFrameHandler,
     });
     state.parser = new RailProtocol.Parser(onFrame);
+    state.stock = null;
+    state.legacy = null;
+  }
+
+  /* The K10 stock link: CRC-8408 frames only, so the K5 parser must not be
+   * attached at the same time (see feed()). */
+  function makeStockParser() {
+    state.stock = new RailK10.Parser(onStockMessage, { onBad: badFrameHandler });
+    state.vcp = null;
+    state.parser = null;
     state.legacy = null;
   }
 
   function setLinkButtons(on) {
-    $('btn-connect').disabled = on;
+    $('btn-connect').disabled = on || state.bleConnecting;
     const ble = $('btn-ble');
-    if (ble) ble.disabled = on || !RailBle.supported();
+    if (ble) ble.disabled = on || state.bleConnecting || !RailBle.supported();
     const rs = $('btn-radio-settings');
     if (rs) rs.disabled = !on;
     $('btn-disconnect').disabled = !on;
@@ -1874,6 +1969,9 @@
     state.encrypted = true;
     state.fwVer = '';
     state.isK10 = false;
+    state.proto = null;
+    state.stockSess = 0;
+    state.pushed.length = 0;
     makeParsers();
     state.report = false;
     state.reports = 0;
@@ -1889,17 +1987,29 @@
     debugLog.note('连接 ' + linkLabel() +
       (link.name && link.name !== link.kind ? ' · ' + link.name : ''));
     if (link.kind === 'ble') {
-      const dialect = link.dialect === 'khead' ? 'K 头适配器'
-        : link.dialect === 'k10' ? 'K10 模块' : '通用透传';
-      debugLog.note('BLE 方言：' + dialect +
-        (link.writeUuid
-          ? ' · 写 ' + shortUuidText(link.writeUuid) +
-            ' / 通知 ' + shortUuidText(link.notifyUuid)
-          : ''));
-      if (link.dialect === 'khead') {
-        const baud = link.baud || 38400;
-        debugLog.note('模块串口 AE10 = ' + baud + '（连接时自动写入）；电台 K 头保持 ' +
-          baud + '（K1 原厂即如此，无需改菜单）；USB 直连不受影响');
+      if (link.profile === 'dx32') {
+        debugLog.note('BLE 方言：DX32-PS1AT · FF00 · 写 ' +
+          shortUuidText(link.writeUuid) + ' / 通知 ' +
+          shortUuidText(link.notifyUuid) + ' · ' +
+          (link.chunkSize || 20) + ' B 分片');
+        debugLog.note('模块串口 ' + (link.baudText || '38400') +
+          '；不读写 0xAE10（DX32 无此特征）；USB 直连不受影响');
+      } else {
+        const dialect = link.dialect === 'khead' ? 'K 头适配器（K5 协议）'
+          : link.dialect === 'k10' ? 'K10 内置模块（先试原厂 0x02BC，再试 K5 0x0514）'
+          : '通用透传（先试 K5 0x0514，再试原厂 0x02BC）';
+        debugLog.note('BLE 方言：' + dialect +
+          (link.service ? ' · 服务 ' + String(link.service).slice(4, 8).toUpperCase() : '') +
+          (link.writeUuid
+            ? ' · 写 ' + shortUuidText(link.writeUuid) +
+              (link.writeType ? '（' + (link.writeType === 'nr' ? '无回执' : '回执') + '）' : '') +
+              ' / 通知 ' + shortUuidText(link.notifyUuid)
+            : ''));
+        if (link.dialect === 'khead') {
+          const baud = link.baud || 38400;
+          debugLog.note('模块串口 AE10 = ' + baud + '（连接时自动写入）；电台 K 头保持 ' +
+            baud + '（K1 原厂即如此，无需改菜单）；USB 直连不受影响');
+        }
       }
     }
     scheduleDebug();
@@ -1934,8 +2044,12 @@
     state.report = false;
     state.fwVer = '';
     state.isK10 = false;
+    state.proto = null;
+    state.stockSess = 0;
+    state.pushed.length = 0;
     state.legacy = null;
     state.vcp = null;
+    state.stock = null;
     state.parser = null;
     state.wantMode = null;
     if (modeTimer) {
@@ -1959,11 +2073,14 @@
    * channel is plain while our resident bridge uses the VCP XOR. */
   async function handshake(timeoutMs, encrypted) {
     state.encrypted = encrypted !== false;
+    state.stock = null;
+    state.legacy = null;
+    if (!state.parser) state.parser = new RailProtocol.Parser(onFrame);
     state.vcp = new RailVcp.Parser(onVcpMessage, {
       encrypted: state.encrypted, onBad: badFrameHandler,
     });
     const answered = awaitDevInfo(timeoutMs || 900);
-    const ts = (Date.now() >>> 0);
+    const ts = (Math.floor(Date.now() / 1000) >>> 0);
     state.sessionTs = ts;
     try {
       await sendBytes(RailVcp.devInfoPacket(state.encrypted, ts));
@@ -1971,9 +2088,11 @@
 
     const ok = await answered;
     if (ok) {
+      state.proto = 'k5';
       state.report = true;
       state.legacy = null;
-      debugLog.note('识别为常驻固件：0x0740 轮询' +
+      updateControls();
+      debugLog.note('识别为常驻固件（K5 协议）：0x0740 轮询' +
         (state.fwVer ? ' · ' + state.fwVer : ''));
       startPolling();
       poll();
@@ -1984,6 +2103,64 @@
     }
     scheduleDebug();
     return ok;
+  }
+
+  /* K10 Pro stock handshake: plain CRC-8408 frame, 0x02BC -> 0x02BD.  The
+   * reply body's HardwareModel tells us it is a K10 even before the version
+   * string is read. */
+  async function handshakeStock(timeoutMs) {
+    makeStockParser();
+    const answered = awaitDevInfo(timeoutMs || 1200);
+    /* The timestamp is Unix seconds too: the radio writes its RTC from it. */
+    const ts = (Math.floor(Date.now() / 1000) >>> 0);
+    state.stockSess = ((ts ^ 0x4B313050) >>> 0) || 1;
+    try {
+      await sendBytes(RailK10.handshakePacket(state.stockSess, ts));
+    } catch (e) { /* no writer: the timeout falls back */ }
+
+    const ok = await answered;
+    if (ok) {
+      state.proto = 'stock';
+      state.report = true;
+      state.encrypted = false;
+      state.parser = null;
+      state.legacy = null;
+      updateControls();
+      debugLog.note('识别为原厂协议（K10 蓝牙）：0x0740 轮询 + 0x0744 推送' +
+        (state.fwVer ? ' · ' + state.fwVer : ''));
+      startPolling();
+      poll();
+    } else {
+      state.report = false;
+      debugLog.note('原厂握手 0x02BC 无应答（' + (timeoutMs || 1200) + ' ms）');
+    }
+    scheduleDebug();
+    return ok;
+  }
+
+  /* Which protocol does this link speak?  The GATT table already hints at the
+   * device (ble.js: 0xFF12 = K10's own module, 0xFF00 = a K-head adapter), but
+   * only the handshake proves it.  0x02BC is never sent over USB: a K10 on
+   * USB-C speaks the K5 set, and an unknown command there is not worth the
+   * risk. */
+  async function identify() {
+    const ble = !!state.link && state.link.kind === 'ble';
+    const hint = ble && state.link ? state.link.dialect : '';
+    if (ble && hint === 'k10') {
+      if (await handshakeStock(1200)) return 'stock';
+    }
+    if (await handshake(900, true)) return 'k5';
+    if (await handshake(900, false)) return 'k5';
+    if (ble && hint !== 'k10') {
+      if (await handshakeStock(1200)) return 'stock';
+    }
+    state.proto = 'bits';
+    state.stock = null;
+    /* The last stock probe detached both resident parsers; the bit-pipe app
+     * still needs its block parser. */
+    if (!state.parser) state.parser = new RailProtocol.Parser(onFrame);
+    state.legacy = state.parser;
+    return 'bits';
   }
 
   async function connect() {
@@ -2035,10 +2212,10 @@
         }
       })();
 
-      const ok = await handshake(900, true);
+      const proto = await identify();
       if (!state.link) return;                /* disconnected during the handshake */
       const k10 = state.isK10 || /railradio/i.test(state.fwVer || '');
-      note(ok ? ('已连接：电台解码，页面接收' +
+      note(proto !== 'bits' ? ('已连接：电台解码，页面接收' +
                  (k10 ? '（K10：在电台上把信道调制设为 LBJ/TDC；K头需关闭 GPS）' : ''))
                : '已连接（LBJ固件伴侣），等待电台数据...');
 
@@ -2057,6 +2234,11 @@
   }
 
   async function connectBle() {
+    /* Web Bluetooth requestDevice/connect is slow and cannot be cancelled
+     * once the chooser is open.  Without this lock a second click starts a
+     * second RailBle.connect on the same device; both attach FFF3 listeners
+     * and every frame is fed twice, which also breaks the GATT link. */
+    if (state.bleConnecting) return;
     if (state.connected) {
       note('先断开当前连接');
       return;
@@ -2069,25 +2251,51 @@
       note('蓝牙需要 HTTPS 或 127.0.0.1 打开本页。');
       return;
     }
-    note('选择电台的蓝牙设备…');
+    const bleProfile = (typeof window !== 'undefined' && window.RAILTNC_BLE_PROFILE) || '';
+    state.bleConnecting = true;
+    const bleBtn = $('btn-ble');
+    if (bleBtn) {
+      bleBtn.disabled = true;
+      bleBtn.textContent = '连接中…';
+      bleBtn.title = '正在连接蓝牙电台…';
+    }
+    note(bleProfile === 'dx32'
+      ? '选择 DX32-PS1AT（未连接前才能发 AT 指令）…'
+      : '选择电台的蓝牙设备…');
     let link;
     try {
-      link = await RailBle.connect({ onData: feed, onClose: onBleClosed });
+      link = await RailBle.connect({
+        onData: feed,
+        onClose: onBleClosed,
+        profile: bleProfile,
+      });
     } catch (e) {
       note('蓝牙连接失败：' + (e && e.message ? e.message : e));
+      return;
+    } finally {
+      state.bleConnecting = false;
+      if (bleBtn) {
+        bleBtn.textContent = '连接蓝牙';
+        bleBtn.title = '通过蓝牙（BLE）连接电台';
+        bleBtn.disabled = state.connected || !RailBle.supported();
+      }
+      if ($('btn-connect')) $('btn-connect').disabled = state.connected;
+    }
+    if (state.connected) {                    /* another session won the race */
+      try { await link.close(); } catch (e) { /* already gone */ }
       return;
     }
 
     beginSession(link);
-    let ok = await handshake(900, true);
+    const proto = await identify();
     if (state.link !== link) return;          /* disconnected meanwhile */
-    if (!ok) {
-      /* Vendor BLE channel: same framing, no obfuscation. */
-      ok = await handshake(900, false);
-      if (state.link !== link) return;
-    }
-    if (ok) {
-      note('已连接（' + linkLabel() + '）：电台解码，页面接收');
+    if (proto !== 'bits') {
+      note('已连接（' + linkLabel() + '）：电台解码，页面接收' +
+        (state.proto === 'stock' ? '；0x0744 推送 + 0x0740 轮询兜底' : ''));
+    } else if (link.profile === 'dx32') {
+      note('蓝牙已连接（DX32-PS1AT，串口 ' + (link.baudText || '38400') +
+           '），但电台没有应答：确认 AT+NOTI=00 已关、K 头插好、' +
+           '电台与适配器同为 38400；USB 直连不受影响。');
     } else if (link.dialect === 'khead') {
       /* link.baud is the value read back from 0xAE10; null means the module has
        * no readable register, so do not claim a rate there. */
@@ -2095,6 +2303,10 @@
       note('蓝牙已连接（K 头适配器，模块串口 ' + baud +
            '），但电台没有应答：确认电台 K 头是 ' + (link.baud || 38400) +
            '（K1 原厂默认）、适配器已插好；USB 直连不受影响。');
+    } else if (link.dialect === 'k10') {
+      note('蓝牙已连接（K10 内置模块），但原厂 0x02BC 和 K5 0x0514 都没有应答：' +
+           '确认固件已刷 K10 版、菜单「GPS&BLE → 蓝牙」已打开；' +
+           'USB 直连不受影响。');
     } else {
       note('蓝牙已连接（' + link.name + '），但电台没有应答；' +
            '确认蓝牙 TNC 桥已打开。');
@@ -2933,11 +3145,8 @@
     if (!state.pausedHidden) return;
     state.pausedHidden = false;
     if (ble) {
-      handshake(900, state.encrypted).then((ok) => {
-        if (!ok && state.connected) return handshake(900, false);
-        return ok;
-      }).then((ok) => {
-        if (!ok && state.connected) {
+      identify().then((proto) => {
+        if (proto === 'bits' && state.connected) {
           note('蓝牙已恢复，但电台没有应答，可点“重新连接”');
         }
       }).catch(() => {});
@@ -2951,13 +3160,14 @@
 
   /* Exposed for the Node UI smoke test and for browser-side debugging. */
   globalThis.RailTncApp = {
-    state, onFrame, onVcpMessage, onReport, poll, startPolling, awaitDevInfo,
+    state, onFrame, onVcpMessage, onStockMessage, onReport, poll, startPolling,
+    awaitDevInfo, identify, handshake, handshakeStock,
     achv, openAchvTab, renderAchv, loadAchvCatalog, loadAchvRail,
     render, renderTables, scheduleTables, connect, connectBle, disconnect,
     sendCommand, sendBytes, updateControls, drawRssi, setPos, clearPos,
     selectionInside, saveState, writeState, packStore, restoreStore, drawWave,
     openDetail, closeDetail, renderRouteColumn, onMapSelect, mapTracks,
-    trainKeyOf, ensureMapData, linkLabel, handshake, endSession,
+    trainKeyOf, ensureMapData, linkLabel, endSession,
     debugLog, renderDebug, scheduleDebug, tdcsDisplay, lbjTrain, shownSpeed, shownKm,
   };
 

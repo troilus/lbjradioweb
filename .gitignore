@@ -2,6 +2,9 @@
 __pycache__/
 *.pyc
 
+# Local-only build: DX32 BLE test page (not published)
+tnc/indextest.html
+
 # PyInstaller 中间产物（exe 本体在 archive/fonts/ 下，要提交）
 build/
 *.spec

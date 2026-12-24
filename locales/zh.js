@@ -3,6 +3,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "flash_catalog_label": "LBJ固件",
   "flash_catalog_placeholder": "— 选择版本 —",
   "flash_catalog_or": "或加载本地文件",
+  "flashChangelogK10V003": "0.0.3:  支持中文信道名称、设置菜单显示，新增蓝牙支持(伴侣APP及网页)，GPS和蓝牙开关可绑定快捷键、UI bug修复、时钟显示",
   "slot_catalog_label": "兼容多重启动的 F4HWN 固件",
   "title": "UVTools2",
   "subtitle": "UV-K5 V3 & UV-K1 · 固件、校准、Logo 和 RF Log — 通过 Web Serial API 在浏览器中完成",

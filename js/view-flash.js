@@ -19,6 +19,7 @@
     const catalogSection = document.getElementById("firmwareCatalogSection");
     const catalogSelect = document.getElementById("firmwareCatalogSelect");
     const catalogOr = document.getElementById("firmwareCatalogOr");
+    const changelogEl = document.getElementById("firmwareChangelog");
     const fileInput = document.getElementById("firmwareFile");
     const fileLabel = document.getElementById("fileLabel");
     const fileName = document.getElementById("fileName");
@@ -32,8 +33,32 @@
     let catalogGroups = [];
     let loadSequence = 0;
     let catalogState = "idle";   // idle | loading | ready | error
+    let changelogKey = "";
 
     // ---- Selection ----------------------------------------------------------
+
+    function changelogKeyForEntry(entry) {
+        if (entry && entry.base === "k10.railradio" && entry.version === "0.0.3") {
+            return "flashChangelogK10V003";
+        }
+        return "";
+    }
+
+    function renderChangelog() {
+        if (!changelogEl) return;
+        if (!changelogKey) {
+            changelogEl.hidden = true;
+            changelogEl.textContent = "";
+            return;
+        }
+        changelogEl.textContent = t(changelogKey);
+        changelogEl.hidden = false;
+    }
+
+    function setChangelog(key) {
+        changelogKey = key || "";
+        renderChangelog();
+    }
 
     function setFirmware(bytes, name) {
         firmware = bytes;
@@ -54,6 +79,7 @@
 
     function clearFirmware() {
         if (fileInput) fileInput.value = "";
+        setChangelog("");
         setFirmware(null, "");
     }
 
@@ -74,6 +100,7 @@
             if (!file) return;
             const sequence = ++loadSequence;
             if (catalogSelect) catalogSelect.selectedIndex = 0;
+            setChangelog("");
             ui.log(t("arch_loading_file", file.name), "info");
             const reader = new FileReader();
             reader.onload = ev => {
@@ -166,11 +193,13 @@
             if (!entry) return;
             const sequence = ++loadSequence;
             if (fileInput) fileInput.value = "";
+            setChangelog("");
             ui.log(t("arch_downloading", entry.name), "info");
             try {
                 const bytes = await catalog.fetchBinary(entry.url, entry.size);
                 if (sequence !== loadSequence) return;
                 setFirmware(bytes, entry.name);
+                setChangelog(changelogKeyForEntry(entry));
                 ui.log(t("arch_loaded", entry.name, format.formatBytes(bytes.length)), "success");
             } catch (error) {
                 if (sequence !== loadSequence) return;
@@ -296,6 +325,7 @@
     window.addEventListener("uvstudio:languagechange", () => {
         if (catalogState === "ready" || catalogGroups.length) renderCatalog();
         setFirmware(firmware, firmwareName);
+        renderChangelog();
     });
 
     ui.onViewChange(detail => {

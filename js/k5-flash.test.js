@@ -21,6 +21,8 @@ function loadSerial() {
   };
   vm.createContext(sandbox);
   vm.runInContext(
+    fs.readFileSync(path.join(__dirname, 'k5-firmware.js'), 'utf8'), sandbox);
+  vm.runInContext(
     fs.readFileSync(path.join(__dirname, 'serial.js'), 'utf8'), sandbox);
   return sandbox.window.LBJSerial;
 }

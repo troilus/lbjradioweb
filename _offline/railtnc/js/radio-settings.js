@@ -1257,6 +1257,12 @@
 
   function open() {
     if (!host || !host.state.connected) return;
+    /* The K10's Bluetooth link speaks the vendor protocol only; 0x051B/0x0738
+     * are not served there, so the editor could only sit on "没有回复". */
+    if (host.state.proto === 'stock') {
+      note('K10 蓝牙只走原厂协议，频道/设置请用 USB-C 连接后编辑', 'bad');
+      return;
+    }
     $('rs-page').classList.remove('hidden');
     host.state.radioPageOpen = true;
     host.stopPolling();

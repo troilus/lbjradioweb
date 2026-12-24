@@ -229,8 +229,20 @@
 /* The hidden attribute must beat the display rules below (class selectors would
    otherwise override the UA [hidden] { display: none } and keep them visible). */
 #pane-tools .firmware-catalog[hidden],
+#pane-tools .firmware-changelog[hidden],
 #pane-tools .catalog-or[hidden] {
   display: none;
+}
+
+#pane-tools .firmware-changelog {
+  margin: -4px 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 #pane-tools .catalog-or {
