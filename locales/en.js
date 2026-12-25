@@ -606,6 +606,7 @@ window.UVSTUDIO_LOCALES.en = {
   "lbjFilterLabel": "Filter",
   "lbjFilterPlaceholder": "Filter by train or loco number…",
   "lbjColSeq": "seq",
+  "lbjColTime": "time",
   "lbjColUptime": "uptime_s",
   "lbjColTrain": "Train",
   "lbjColDirection": "Direction",

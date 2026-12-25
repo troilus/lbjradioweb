@@ -56,9 +56,15 @@ function buildRecord(o = {}) {
   putBcd(rec, 13, 8, loco);
   putAscii(rec, 17, 4, route);
   view.setInt16(21, distance === null ? -1 : distance, true);
-  rec[23] = direction;
   view.setUint16(24, o.seq ?? 0, true);
-  view.setUint16(26, o.uptime ?? 0, true);
+  if (o.wall !== undefined) {
+    const timer = L.TIME_WALL + o.wall;
+    rec[23] = (direction & 0x03) | ((timer >> 16) << 2);
+    view.setUint16(26, timer & 0xFFFF, true);
+  } else {
+    rec[23] = direction;
+    view.setUint16(26, o.uptime ?? 0, true);
+  }
   rec[28] = 0xFF;
   rec[29] = 0xFF;
   rec[30] = L.crc8(rec.subarray(0, 30));
@@ -81,7 +87,7 @@ test('geometry matches the firmware zone and the Python exporter', () => {
   assert.equal(L.REC_SIZE, 32);
   assert.equal(L.REC_COUNT, 1024);
   assert.deepEqual(L.COLUMNS, [
-    'seq', 'uptime_s', 'train', 'direction', 'speed_kmh', 'km_post',
+    'seq', 'time', 'uptime_s', 'train', 'direction', 'speed_kmh', 'km_post',
     'model', 'loco_number', 'route', 'distance_km'
   ]);
 });
@@ -95,6 +101,7 @@ test('decodes a complete train record', () => {
 
   assert.deepEqual(row, {
     seq: 42,
+    time: '',
     uptime_s: 777,
     train: 'K123456',
     direction: 'DN',
@@ -111,7 +118,18 @@ test('direction maps to blank / DN / UP and keeps an unknown code visible', () =
   assert.equal(L.parseRecord(buildRecord({ train: '1' })).direction, '');
   assert.equal(L.parseRecord(buildRecord({ train: '1', direction: L.DIR_DN })).direction, 'DN');
   assert.equal(L.parseRecord(buildRecord({ train: '1', direction: L.DIR_UP })).direction, 'UP');
-  assert.equal(L.parseRecord(buildRecord({ train: '1', direction: 7 })).direction, '?7');
+  assert.equal(L.parseRecord(buildRecord({ train: '1', direction: 3 })).direction, '?3');
+});
+
+test('wall-clock time is packed in dir high bits and uptime low 16 bits', () => {
+  const minutes = (Date.UTC(2026, 11, 21, 21, 57) - Date.UTC(2024, 0, 1)) / 60000;
+  const row = L.parseRecord(buildRecord({
+    train: 'K1', direction: L.DIR_UP, wall: minutes, seq: 7
+  }));
+  assert.equal(row.time, '2026-12-21 21:57');
+  assert.equal(row.uptime_s, '');
+  assert.equal(row.direction, 'UP');
+  assert.equal(L.formatWallTime(0), '2024-01-01 00:00');
 });
 
 test('a missing flag hides the field even when the payload holds real data', () => {
@@ -191,16 +209,16 @@ test('writes a UTF-8 BOM, the documented header and CRLF rows, sorted by sequenc
 
   assert.equal(csv.charCodeAt(0), 0xfeff);
   const lines = csv.slice(1).split('\r\n');
-  assert.equal(lines[0], 'seq,uptime_s,train,direction,speed_kmh,km_post,model,loco_number,route,distance_km');
-  assert.equal(lines[1], '1,5,55,,,,,,,');
-  assert.equal(lines[2], '2,60,K123456,DN,120,3456.7,DF4,00123456,JGX,1.2');
+  assert.equal(lines[0], 'seq,time,uptime_s,train,direction,speed_kmh,km_post,model,loco_number,route,distance_km');
+  assert.equal(lines[1], '1,,5,55,,,,,,,');
+  assert.equal(lines[2], '2,,60,K123456,DN,120,3456.7,DF4,00123456,JGX,1.2');
   assert.equal(csv.endsWith('\r\n'), true);
 });
 
 test('supports the Chinese header used by tools/lbj_log.py --chinese', () => {
   const csv = L.rowsToCsv([], { chinese: true });
   assert.equal(csv.slice(1).split('\r\n')[0],
-    '序号,开机秒,车次,上行下行,速度,公里标,车型,车号,线路,距离');
+    '序号,时间,开机秒,车次,上行下行,速度,公里标,车型,车号,线路,距离');
 });
 
 test('quotes cells that would otherwise break the CSV', () => {

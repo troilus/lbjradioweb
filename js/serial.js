@@ -410,7 +410,7 @@
     // external-flash command. Also yields the firmware name for the UI.
     async function requestDeviceInfo() {
         if (!port || !writer) throw new Error("Not connected.");
-        const timestamp = Date.now() >>> 0;
+        const timestamp = Math.floor(Date.now() / 1000) >>> 0;
 
         for (let attempt = 0; attempt <= COMMAND_RETRIES; attempt++) {
             assertSession(session);
@@ -436,6 +436,7 @@
                     const isK10 = hardwareModel === K10_CAL_MODEL &&
                         calibrationFormat === K10_CAL_FORMAT;
                     emitLog(`Connected to ${name || "radio"}`, "success");
+                    emitLog("时间已推送", "success");
                     return { timestamp, name, hardwareModel, calibrationFormat, isK10 };
                 }
                 const remaining = deadline - performance.now();

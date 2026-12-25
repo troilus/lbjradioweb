@@ -615,6 +615,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "lbjFilterLabel": "筛选",
   "lbjFilterPlaceholder": "按车次 / 车号筛选…",
   "lbjColSeq": "序号",
+  "lbjColTime": "时间",
   "lbjColUptime": "开机秒",
   "lbjColTrain": "车次",
   "lbjColDirection": "上行下行",

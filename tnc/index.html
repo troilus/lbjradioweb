@@ -9262,7 +9262,7 @@ canvas.wave {
     state.fwVer = ver.trim();
     state.isK10 = data.length >= 20 && data[18] === 2 && data[19] === 2;
     debugLog.note('握手 ' + idText + ' “' + state.fwVer + '”' +
-      (state.isK10 ? '（UV-K10 Pro）' : ''));
+      (state.isK10 ? '（UV-K10 Pro）' : '') + '，时间已推送');
     scheduleDebug();
     const usb = $('chip-usb');
     if (usb && state.link) {
