@@ -202,6 +202,10 @@ K10 的 `k10.railradio.v*.bin` 同样发布 packed 镜像（v0.0.3 起）：
 官方 CPS 直接认这个格式，打包脚本在 K10 仓库 `tools/fw-pack.py`
 （`*RAILRADIO <ver>` 版本块）。网页 `prepareK10Firmware()` 先用 `k5-firmware.js`
 解包再做 K10 向量表/链接校验；选 packed 固件时“仅下载”仍保存原始 packed 文件。
+K10 固件 v0.0.5 起用 `ENABLE_FEAT_F4HWN_OVERLAY_RESUME=OFF` 编译（K10 仓库 `default`
+preset）：取消了应用续跑日志，在 App 里旋钮关机后开机回到普通信道界面，App 启动时
+也不再写 PY25Q16 security register 1；`js/view-flash.js` 的 `changelogKeyForEntry()`
+按版本号给出更新日志，发新版时要在 `locales/*.js` 加 `flashChangelogK10V00x`。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收
 解码页（帧格式与 K1 相同）；没有 USB-C 数据，也没有主动 `0x0741` 推送。
 （2026-12-15 曾发布过带 K 头速率菜单的 LBJRADIO v5.6.20 与 k5lbj v1.1.3，后因

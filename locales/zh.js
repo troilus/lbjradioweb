@@ -3,6 +3,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "flash_catalog_label": "LBJ固件",
   "flash_catalog_placeholder": "— 选择版本 —",
   "flash_catalog_or": "或加载本地文件",
+  "flashChangelogK10V005": "0.0.5: 去掉应用续跑：在 App 里关机后开机回到普通信道界面（App 内未保存的设置不再自动提交）；比 0.0.4 少 1056 B flash，RailRadio 116336 B / 120 KiB",
   "flashChangelogK10V004": "0.0.4: 精简代码（全波段收音机去【应用】安装Broadcast APP）",
   "flashChangelogK10V003": "0.0.3:  支持中文信道名称、设置菜单显示，新增蓝牙支持(伴侣APP及网页)，GPS和蓝牙开关可绑定快捷键、UI bug修复、时钟显示",
   "slot_catalog_label": "兼容多重启动的 F4HWN 固件",
