@@ -290,10 +290,6 @@
             element.hidden = !active;
         });
 
-        /* The RAILRX manual belongs to the K1/K5 Apps view. It stays in
-         * #apps-content; the K10 Apps view lists Broadcast and GPSInfo and has
-         * its own short notes. */
-
         const nav = navItems.find(item => item.dataset.route === next);
         const sectionKey = nav?.dataset.sectionI18n;
         if (sectionName) {

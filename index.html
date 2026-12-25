@@ -996,6 +996,7 @@
                     <div>
                         <span class="app-manager-eyebrow" data-i18n="appManagerEyebrow">APP MANAGER</span>
                         <p class="tab-description" data-i18n="appsDescription">Install only the tools you need. Apps are launched from the radio's F + 7 menu.</p>
+                        <p class="tab-description"><strong>LBJ RX 8.0.0 / TDCS RX 8.0.0</strong> 是给原版 <strong>F4HWN 8.0.0</strong> 固件（UV-K1、UV-K5/K6 V3、UV-K10）的分页应用，字形和中文标签内置在应用里，不需要刷中文字库；需要支持分页应用（header v2 / API 5）的固件，5.6 及更早固件的电台请继续用 <code>LBJRX-cn</code> / <code>TDCSRX-cn</code> 5.x 版。</p>
                     </div>
                 </header>
 
@@ -1077,45 +1078,6 @@
                         </button>
                     </div>
                 </section>
-                <section class="railrx-manual" id="railrxManual" aria-labelledby="railrxManualTitle">
-                    <h2 id="railrxManualTitle">RAILRX APP使用说明</h2>
-                    <p><strong>适用固件：</strong>LBJRADIO <strong>5.7.0</strong> 版，以及刷写 <strong>F4HWN 8.0.0</strong> 的 UV-K1、UV-K5/K6 V3、UV-K10。</p>
-                    <p>RAILRX 是 LBJ / TDCS 二合一接收 App，一个 App 内按 <code>3</code> 切换两种铁路解码模式；App 启动和切换时会自动调谐并配置接收链路，退出时恢复原来的频率与设置。</p>
-                    <h3>启动</h3>
-                    <ul>
-                        <li>在电台 Apps 菜单里选 <strong>RAILRX</strong> 进入。</li>
-                        <li>进入后默认 LBJ 模式，自动调到 LBJ 接收频率并开始解码；</li>
-                        <li>按 <code>3</code> 切到 TDCS 模式，自动调到 TDCS 接收频率；再按 <code>3</code> 切回 LBJ。</li>
-                    </ul>
-                    <h3>屏幕</h3>
-<pre>LBJ              1/2      ← 当前模式 / 历史位置（第 1 条，共 2 条）
-K412 D                    ← 车次 + 方向（U = 上行，D = 下行）
-SPD 87 KM 344.7           ← 速度 km/h + 公里标（0.1 km）
-MODEL 239 0050            ← 机型代码 + 4 位登记号
-LINE JHX                  ← 线路拼音首字母
-SIG -87dB SHORT           ← 信号强度 + 报类</pre>
-                    <ul>
-                        <li>还没收到报文时显示 <code>WAIT</code>。</li>
-                        <li>公里标为 <code>-</code> 表示报文里没有或该字段没解出来；带负号表示负公里。</li>
-                        <li>TDCS 模式显示 17 个字段，按 <code>6</code>/<code>9</code> 分 3 页：车次种类、车次、机型类型、机车号、公里标、速度；总重、计长、辆数、车站号、区段号、实际交路；司机号、状态、信号机、信号种类、本补客货。</li>
-                    </ul>
-                    <h3>按键</h3>
-                    <table class="railrx-keys">
-                        <tr><th>键</th><th>作用</th></tr>
-                        <tr><td><code>1</code></td><td>开关扬声器</td></tr>
-                        <tr><td><code>3</code></td><td>切换 LBJ / TDCS（同时自动切频率）</td></tr>
-                        <tr><td><code>4</code></td><td>进入历史（最近 2 条，新→旧）</td></tr>
-                        <tr><td>UP / DOWN</td><td>在历史里翻看</td></tr>
-                        <tr><td><code>6</code> / <code>9</code></td><td>TDCS 字段翻页（3 页）</td></tr>
-                        <tr><td>EXIT</td><td>历史里回主页；主页退出 App</td></tr>
-                    </table>
-                    <h3>常见情况</h3>
-                    <table class="railrx-keys">
-                        <tr><th>现象</th><th>说明</th></tr>
-                        <tr><td>一直 <code>WAIT</code></td><td>按 <code>1</code> 打开扬声器，确认有信号</td></tr>
-                        <tr><td>某字段显示 <code>-</code> 或 <code>?</code></td><td>报文弱或有误码，该字段没解出来，属正常</td></tr>
-                    </table>
-                </section>
             </div>
 
             <!-- ─────────── LBJ 固件伴侣 APP ─────────── -->
@@ -1124,7 +1086,7 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
                     <header class="app-manager-heading">
                         <span class="app-manager-eyebrow">APP MANAGER</span>
                         <h2>应用</h2>
-                        <p class="tab-description">K10 应用：Broadcast（FM/AM 广播）与 GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池。</p>
+                        <p class="tab-description">K10 应用：Broadcast（FM/AM 广播）、GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）、LBJ RX 8.0.0（铁路 LBJ/POCSAG 接收）与 TDCS RX 8.0.0（铁路 TDCS 接收）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池；LBJ RX 是分页应用，占 2 个代码页。</p>
                     </header>
                     <div class="slots-actions">
                         <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
@@ -1140,6 +1102,7 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
                     </div>
                     <p class="tab-description"><strong>Broadcast 使用：</strong>FM 固定 87.5–108 MHz，AM 支持 LW/MW/SW；<code>F + BAND</code> 切换 FM/AM，<code>A/B</code> 在 FM 下切换 BK1080/Si4732（AM 下切换步进），<code>*</code> 手动扫描到下一个电台。没有信道存储，也没有 <code>F + *</code> 自动扫描。安装后在 <code>F + 7</code> 应用菜单启动。</p>
                     <p class="tab-description"><strong>GPSInfo 使用：</strong>仅适用于带 GNSS 的 UV-K10 Pro，先在电台菜单开启 GPS；在 Apps 菜单选择 GPSInfo 启动。位置页显示本地日期时间、纬度/经度/海拔和卫星数；按 <code>MENU</code> 或 <code>*</code> 切到天空图与各系统信号页，<code>UP</code>/<code>DOWN</code> 选择卫星，<code>EXIT</code> 逐级返回并退出。无 GNSS 时显示 <code>NO GNSS</code>。</p>
+                    <p class="tab-description"><strong>LBJ RX 8.0.0 / TDCS RX 8.0.0 使用：</strong>两个应用都用 app 自带的 8×8 字模画中文标签，不需要刷中文字库。进入后自动调谐并打开 UHF LNA：LBJ RX 钉在 <code>821.2375 MHz</code>，TDCS RX 钉在 <code>457.5500 MHz</code>，退出时恢复原来的频率和设置。LBJ RX 显示车次/速度/公里标/车型/线路（拼音首字母）/报文类型（短报文、长报文、合并报文）+ 信号强度，按键 <code>UP</code>/<code>DOWN</code> 翻历史、<code>1</code> 喇叭、<code>EXIT</code> 退出；TDCS RX 一屏 6 个字段共 3 页，<code>6</code>/<code>9</code> 翻页，同样 <code>UP</code>/<code>DOWN</code>、<code>1</code>、<code>EXIT</code>。同一个包在 UV-K1（F4HWN 8.0.0）上也能装、能跑。</p>
                 </section>
             </div>
 
@@ -1536,19 +1499,19 @@ SIG -87dB SHORT           ← 信号强度 + 报类</pre>
 <script src="js/font-image.js?v=0.31"></script>
 <script src="js/radio-tables.js?v=0.31"></script>
 <script src="js/channel-format.js"></script>
-<script src="js/catalog.js"></script>
+<script src="js/catalog.js?v=0.33"></script>
 <script src="js/k5-firmware.js"></script>
 <script src="js/serial.js?v=0.31"></script>
 <script src="js/device-profiles.js?v=0.31"></script>
-<script src="js/ui.js?v=0.32"></script>
+<script src="js/ui.js?v=0.33"></script>
 <script src="js/calibration-fields.js?v=0.31"></script>
 <script src="js/app.js"></script>
 <script src="js/view-flash.js?v=0.32"></script>
 <script src="js/view-font.js"></script>
 <script src="js/view-k5tdcs.js"></script>
 <script src="js/view-slots.js"></script>
-<script src="js/view-apps.js"></script>
-<script src="js/view-k10apps.js?v=0.32"></script>
+<script src="js/view-apps.js?v=0.33"></script>
+<script src="js/view-k10apps.js?v=0.33"></script>
 <script src="js/view-k10assets.js?v=0.31"></script>
 <script src="js/view-calibration.js?v=0.31"></script>
 <script src="js/view-channels.js?v=0.31"></script>

@@ -101,6 +101,13 @@
     if (first === "k5lbj") {
       return "K5 LBJ";
     }
+    // Railway apps built for the original F4HWN 8.0.0 (K1 and K10):
+    // archive/apps/LBJRX-for-f4hwn-8.0.0.v<version>.app. The label is the app
+    // header name, so findNewestFor() pairs it with the name the radio reports.
+    const eightBase = text.match(/^(lbjrx|tdcsrx)-for-f4hwn-8\.0\.0$/i);
+    if (eightBase) {
+      return (eightBase[1].toLowerCase() === "lbjrx" ? "LBJ RX" : "TDCS RX") + " 8.0.0";
+    }
     // UV-K10 Pro RailRadio: archive/k10.railradio.v<version>.bin
     if (first === "k10" && tokens[1] && tokens[1].toLowerCase() === "railradio") {
       return "K10 RailRadio";
@@ -264,8 +271,15 @@
       });
   }
 
+  // Apps that only exist for one radio: Broadcast and GPSInfo need the K10's
+  // BK1080/Si4732 and GNSS, and RAILRX has been retired from the K1 list. They
+  // stay in archive/apps (the K10 Apps page names its files itself) but are not
+  // offered by this flat, radio-agnostic catalogue.
+  const HIDDEN_APP_PATTERN = /^(broadcast|gpsinfo|railrx)(?:[._-]|$)/i;
+
   function categorizeApps(files) {
     return groupEntries((Array.isArray(files) ? files : [])
+      .filter(file => !HIDDEN_APP_PATTERN.test(String(file && file.name || "")))
       .map(file => {
         const parsed = parseAppName(file && file.name);
         if (!parsed) return null;

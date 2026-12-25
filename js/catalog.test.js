@@ -139,6 +139,30 @@ test('categorizeApps groups and sorts versions numerically', () => {
   assert.equal(main.entries[0].url, 'https://lbj.xanyi.eu.org/archive/apps/LBJRX.v5.10.0.app');
 });
 
+test('parseAppName labels the F4HWN 8.0.0 railway apps by their header name', () => {
+  const lbj = catalog.parseAppName('LBJRX-for-f4hwn-8.0.0.v0.5.0.app');
+  assert.equal(lbj.version, '0.5.0');
+  assert.equal(lbj.label, 'LBJ RX 8.0.0');
+  const tdcs = catalog.parseAppName('TDCSRX-for-f4hwn-8.0.0.v0.4.0.app');
+  assert.equal(tdcs.label, 'TDCS RX 8.0.0');
+  assert.equal(tdcs.version, '0.4.0');
+  const groups = catalog.categorizeApps([
+    { name: 'LBJRX-for-f4hwn-8.0.0.v0.5.0.app', size: 6758 }
+  ]);
+  assert.equal(catalog.findNewestFor(groups, 'LBJ RX 8.0.0').name,
+    'LBJRX-for-f4hwn-8.0.0.v0.5.0.app');
+});
+
+test('categorizeApps keeps the K10-only and retired apps out of the flat list', () => {
+  const groups = catalog.categorizeApps([
+    { name: 'Broadcast.v0.5.app', size: 6226 },
+    { name: 'GPSInfo.v1.0.app', size: 5000 },
+    { name: 'RAILRX.v0.0.2.app', size: 6798 },
+    { name: 'LBJRX-for-f4hwn-8.0.0.v0.5.0.app', size: 6758 }
+  ]);
+  assert.deepEqual(groups.map(group => group.label), ['LBJ RX 8.0.0']);
+});
+
 test('downloadUrl encodes each path segment', () => {
   assert.equal(
     catalog.downloadUrl('apps/LBJ RX.v5.app'),

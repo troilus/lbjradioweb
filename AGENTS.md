@@ -390,22 +390,27 @@ LBJ/TDC，且隐藏扫描列表列（保留属性位）。
 
 ## RAILRX 应用与 K10 应用页
 
-- `archive/apps/RAILRX.v0.0.1.app` 是 LBJ + TDCS 二合一的分页 App（header v2，
-  `codeSize` 5844，2 个代码页），同一份文件适用于 LBJRADIO 5.7.0 的 K1/K5 V3 与
-  F4HWN 8.0.0 的 K1、K5/K6 V3、K10（VMA/API 5/128×64 相同）。
+- RAILRX（LBJ + TDCS 二合一）已从 K1 的应用页撤下：`archive/apps/RAILRX.v0.0.*.app`
+  还在（header v2，分页），但 `js/catalog.js` 的 `HIDDEN_APP_PATTERN` 把它和
+  K10 专用的 `Broadcast` / `GPSInfo` 一起从扁平列表里过滤掉，不再显示、也没有使用说明。
+- `archive/apps/LBJRX-for-f4hwn-8.0.0.v0.5.0.app`（`LBJ RX 8.0.0`，分页，代码 4580 B
+  → 2 个代码页，root 3020 B + 叶 708/808 B，窗口 0x400）和
+  `TDCSRX-for-f4hwn-8.0.0.v0.4.0.app`（`TDCS RX 8.0.0`，3936 B）来自 K10 固件仓
+  `App/apps/lbj`、`App/apps/tdcsrx`，中文标签是 app 自带 8×8 字模（`App/apps/cn8.bin`），
+  不依赖固件中文字库；同一份文件在 F4HWN 8.0.0 的 K1 与 K10 上都能装能跑。
+  `humanizeBase()` 把文件名映射成 header 名（`LBJ RX 8.0.0`），`findNewestFor()`
+  才能把电台上的名字对上新版本。
 - K1 标签的「应用」（`js/view-apps.js`）遇到 header v2 时走 `writePooledApp`：
   代码页只能取 `0x164000..0x18DFFF`（页 98..139，避开 `0x162000` 车型表与
   `0x18E000` 字库），用 `0x073A/0x073C` 原始擦写（固件的 `0x0734` 仍是物理写），
   写 map（`0x64`，`format.appPoolMapBytes`）→ 资源 → 代码 → header 最后。
-- K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）提供 RAILRX 与
-  GPSInfo 两个应用（`archive/apps/GPSInfo.v1.0.app` 由 K10 固件仓
+- K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）提供 Broadcast、
+  GPSInfo、LBJ RX 8.0.0 与 TDCS RX 8.0.0 四个应用（`archive/apps/GPSInfo.v1.0.app` 由 K10 固件仓
   `App/apps/gpsinfo` 用 WSL GCC 13 编译，分页 app，header v2），按上游 F4HWN 8.0.0
   的池协议安装：192 槽（`0x2EC000 + n*4 KiB`）、384 页（0..255 从 `0x2EC000` 上行，
   256..383 从 `0x160000` 下行），`0x0732` 的 Data[1] 为模式（0 头页 / 2 擦 map 页），
   `0x0734` 逻辑偏移写、`0x0760` 逻辑读、`0x0736` 校验。`js/serial.js` 为此新增了
   `appEraseMode` / `appReadChunk` / `appSetOrder`。GPSInfo 需要 K10 菜单 GPS 开启。
-- RAILRX 使用说明是 `index.html` 中唯一的 `#railrxManual`，位于「应用」视图
-  `#apps-content` 内，`js/ui.js` 的 `applyRoute()` 在切到 `k10apps` 时把它移到
-  `#k10apps-content`，其它页面都看不到（不要放回全局的「显示控制台」前）。
-  不含具体频率值；顶部写明适用固件 LBJRADIO 5.7.0 与 F4HWN 8.0.0 的
-  K1 / K5/K6 V3 / K10。
+- K1 应用页（`#apps-content`）不再有 `#railrxManual`（整节已删，`js/ui.js` 里搬
+  移它的那段也去掉了）；LBJ RX / TDCS RX 的说明改在 K10 应用页的 `<p>` 里，
+  K1 页只多一句“8.0.0 应用需要原版 F4HWN 8.0.0，5.6/5.7 固件用 5.x 版”。

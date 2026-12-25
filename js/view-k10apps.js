@@ -1,5 +1,7 @@
-/* K10 Apps — Broadcast and GPSInfo, installed through upstream F4HWN 8.0.0's
- * app pool (384 pages, 192 header slots). */
+/* K10 Apps — Broadcast, GPSInfo, LBJ RX and TDCS RX, installed through upstream
+ * F4HWN 8.0.0's app pool (384 pages, 192 header slots). A paged app (LBJ RX
+ * 8.0.0) lists its pages in the header map; its code area spans two pool
+ * pages, which the installer reads from the image itself. */
 ;(function () {
     "use strict";
 
@@ -21,7 +23,9 @@
 
     const APPS = [
         { name: "Broadcast", file: "Broadcast.v0.5.app", version: "0.5", label: "Broadcast 0.5" },
-        { name: "GPSInfo", file: "GPSInfo.v1.0.app", version: "1.0", label: "GPSInfo 1.0" }
+        { name: "GPSInfo", file: "GPSInfo.v1.0.app", version: "1.0", label: "GPSInfo 1.0" },
+        { name: "LBJ RX 8.0.0", file: "LBJRX-for-f4hwn-8.0.0.v0.5.0.app", version: "0.5.0", label: "LBJ RX 8.0.0 (LBJ/POCSAG)" },
+        { name: "TDCS RX 8.0.0", file: "TDCSRX-for-f4hwn-8.0.0.v0.4.0.app", version: "0.4.0", label: "TDCS RX 8.0.0 (TDCS)" }
     ];
 
     // uv-k10pro-firmware-custom App/apps/app_overlay.h
