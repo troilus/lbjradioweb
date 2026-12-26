@@ -4,6 +4,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "flash_catalog_placeholder": "— 选择版本 —",
   "flash_catalog_or": "或加载本地文件",
   "flashChangelogLbjV5623": "5.6.23: 新增软件时钟与「时间」菜单，状态栏显示 HH:MM，支持 LBJ 1234008 时间广播对时（日期未知时日志显示 ---- -- -- HH:MM），部分菜单精简与合并",
+  "flashChangelogLbjV5624": "5.6.24: 修复潜在寄存器配置问题",
   "flashChangelogK10V006": "0.0.6: 修复 OVERLAY APP BUG",
   "flashChangelogK10V005": "0.0.5: 去掉应用续跑：在 App 里关机后开机回到普通信道界面（App 内未保存的设置不再自动提交）；比 0.0.4 少 1056 B flash，RailRadio 116336 B / 120 KiB",
   "flashChangelogK10V004": "0.0.4: 精简代码（全波段收音机去【应用】安装Broadcast APP）",
