@@ -206,6 +206,8 @@ K10 固件 v0.0.5 起用 `ENABLE_FEAT_F4HWN_OVERLAY_RESUME=OFF` 编译（K10 仓
 preset）：取消了应用续跑日志，在 App 里旋钮关机后开机回到普通信道界面，App 启动时
 也不再写 PY25Q16 security register 1；`js/view-flash.js` 的 `changelogKeyForEntry()`
 按版本号给出更新日志，发新版时要在 `locales/*.js` 加 `flashChangelogK10V00x`。
+LBJRADIO-cn / LBJRADIO-font 5.6.23 的更新日志 key 是
+`flashChangelogLbjV5623`（`locales/zh.js`，网站仅中文）。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收
 解码页（帧格式与 K1 相同）；没有 USB-C 数据，也没有主动 `0x0741` 推送。
 （2026-12-15 曾发布过带 K 头速率菜单的 LBJRADIO v5.6.20 与 k5lbj v1.1.3，后因
