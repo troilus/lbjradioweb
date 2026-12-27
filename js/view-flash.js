@@ -46,6 +46,9 @@
             entry.version === "5.6.23") {
             return "flashChangelogLbjV5623";
         }
+        if (entry && entry.base === "k10.railradio" && entry.version === "0.0.7") {
+            return "flashChangelogK10V007";
+        }
         if (entry && entry.base === "k10.railradio" && entry.version === "0.0.6") {
             return "flashChangelogK10V006";
         }
