@@ -208,7 +208,8 @@ preset）：取消了应用续跑日志，在 App 里旋钮关机后开机回到
 按版本号给出更新日志，发新版时要在 `locales/*.js` 加 `flashChangelogK10V00x`。
 LBJRADIO-cn / LBJRADIO-font 5.6.23 的更新日志 key 是
 `flashChangelogLbjV5623`；LBJRADIO-font 5.6.24 是 `flashChangelogLbjV5624`，
-5.6.25 是 `flashChangelogLbjV5625`（`locales/zh.js`，网站仅中文）。
+5.6.25 是 `flashChangelogLbjV5625`，5.6.26 是 `flashChangelogLbjV5626`
+（`locales/zh.js`，网站仅中文）。
 LBJRADIO-cn 停在 5.6.23，不再更新。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收
 解码页（帧格式与 K1 相同）；没有 USB-C 数据，也没有主动 `0x0741` 推送。
