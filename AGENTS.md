@@ -376,6 +376,11 @@ K10 标签的「字库」（`data-route="k10assets"`，`js/view-k10assets.js`，
   `0x015000` 4 KiB（记录溢出）、`0x016000` 8 KiB（别名 D563->D562 等）与
   `0x1DE000` 136 KiB，后者占用 Sonic 4K 预留区）；`js/radio-tables.js` 用
   `segments` 描述，K10 的 `K10_TABLES` 仍只有前两张表。
+  K1 还有机车配属表 `archive/tables/loco-alloc.bin`（`_offline/build_loco_alloc.py`
+  从 `leaf2006/CR-Locomotive-Allocation` 的 `data/raw_result.json` 生成，magic
+  LBJL，80 KiB，写入 `0x164000`，占原 pooled app 区前 20 页；pool 改为
+  `0x178000..0x18DFFF`、页 118..139，`js/radio-format.js` 的
+  `APP_POOL_PAGE_FIRST` 已同步改为 118）。
 - 页面逐块写完后用 `0x0748` 读回逐字节校验；K10 固件没有 `0x073E` CRC 命令。
   `js/font-image.js` / `js/radio-tables.js` 分别暴露 `K10_FONTS` / `K10_TABLES`，
   默认 `FONTS` / `TABLES` 保持 K1 地址不变。
@@ -415,8 +420,9 @@ LBJ/TDC，且隐藏扫描列表列（保留属性位）。
   `humanizeBase()` 把文件名映射成 header 名（`LBJ RX 8.0.0`），`findNewestFor()`
   才能把电台上的名字对上新版本。
 - K1 标签的「应用」（`js/view-apps.js`）遇到 header v2 时走 `writePooledApp`：
-  代码页只能取 `0x164000..0x18DFFF`（页 98..139，避开 `0x162000` 车型表与
-  `0x18E000` 字库），用 `0x073A/0x073C` 原始擦写（固件的 `0x0734` 仍是物理写），
+  代码页只能取 `0x178000..0x18DFFF`（页 118..139，避开 `0x162000` 车型表、
+  `0x164000..0x177FFF` 机车配属表与 `0x18E000` 字库），用 `0x073A/0x073C`
+  原始擦写（固件的 `0x0734` 仍是物理写），
   写 map（`0x64`，`format.appPoolMapBytes`）→ 资源 → 代码 → header 最后。
 - K10 标签的「应用」（`data-route="k10apps"`，`js/view-k10apps.js`）提供 Broadcast、
   GPSInfo、LBJ RX 8.0.0 与 TDCS RX 8.0.0 四个应用（`archive/apps/GPSInfo.v1.0.app` 由 K10 固件仓

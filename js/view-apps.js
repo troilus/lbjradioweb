@@ -502,7 +502,7 @@
     }
 
     // ---- Pooled apps (header version 2, LBJRADIO 5.7.0+) --------------------
-    // The code lives in pages 98..139 (0x164000..0x18DFFF) listed by the map at
+    // The code lives in pages 118..139 (0x178000..0x18DFFF) listed by the map at
     // header-page 0x64; 0x0734 writes physically, so the pages are erased and
     // programmed through the raw external-flash commands (0x073A/0x073C), the
     // same sequence tools/install_app.py runs. The train-type tables and the

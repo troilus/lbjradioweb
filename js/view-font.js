@@ -37,7 +37,8 @@
         font8: document.getElementById("font8Status"),
         trainTypes: document.getElementById("trainTypesStatus"),
         locoModels: document.getElementById("locoModelsStatus"),
-        railRoutes: document.getElementById("railRoutesStatus")
+        railRoutes: document.getElementById("railRoutesStatus"),
+        locoAlloc: document.getElementById("locoAllocStatus")
     };
 
     const loaded = new Map();    // font key -> { font, bytes, source }
@@ -367,7 +368,7 @@
         const labels = Array.from(loadedTables.values()).map(entry => entry.table.label).join(" + ");
         if (!(await ui.confirm({
             title: "写入数据表",
-            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这些数据表，不会改字库、信道、设置或校准数据。线路时刻表会占用 0x015000/0x016000 和 0x1DE000 起的 Sonic 4K 预留区。继续？`,
+            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这些数据表，不会改字库、信道、设置或校准数据。线路时刻表会占用 0x015000/0x016000 和 0x1DE000 起的 Sonic 4K 预留区，机车配属表会占用 0x164000 起的原 pooled app 区。继续？`,
             confirmLabel: "写入数据表",
             danger: true
         }))) return;

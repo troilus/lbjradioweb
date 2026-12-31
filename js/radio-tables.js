@@ -51,6 +51,18 @@
         { base: 0x016000, offset: 0x24000, size: 0x2000, magic: 'LBJA' },
         { base: 0x015000, offset: 0x26000, size: 0x1000, magic: 'LBJX' }
       ]
+    },
+    {
+      key: 'locoAlloc',
+      label: '机车配属表',
+      magic: 'LBJL',
+      base: 0x164000,
+      size: 0x14000,
+      file: 'loco-alloc.bin',
+      url: 'archive/tables/loco-alloc.bin',
+      segments: [
+        { base: 0x164000, offset: 0, size: 0x14000, magic: 'LBJL' }
+      ]
     }
   ];
 
@@ -97,7 +109,7 @@
       }
       const view = new DataView(bytes.buffer, bytes.byteOffset + o, seg.size);
       const totalOffset = seg.magic === 'LBJS' ? 28
-        : (seg.magic === 'LBJR' ? 24 : 16);
+        : (seg.magic === 'LBJR' ? 24 : (seg.magic === 'LBJL' ? 24 : 16));
       const total = view.getUint32(totalOffset, true);
       if (total < 32 || total > seg.size) {
         throw tableError('TABLE_LENGTH', 'invalid table length');
@@ -112,7 +124,7 @@
     for (const seg of table.segments) {
       const view = new DataView(bytes.buffer, bytes.byteOffset + seg.offset, seg.size);
       const totalOffset = seg.magic === 'LBJS' ? 28
-        : (seg.magic === 'LBJR' ? 24 : 16);
+        : (seg.magic === 'LBJR' ? 24 : (seg.magic === 'LBJL' ? 24 : 16));
       total += view.getUint32(totalOffset, true);
     }
     return { table, bytes, count, total };

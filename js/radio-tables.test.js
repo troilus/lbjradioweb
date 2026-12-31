@@ -96,3 +96,31 @@ test('route table rejects bad segment headers and sizes', () => {
   const badSize = routeImage().subarray(0, 0x26000);
   assert.throws(() => T.normalizeTable(badSize), e => e.code === 'TABLE_SIZE');
 });
+
+function allocImage() {
+  const bytes = new Uint8Array(0x14000);
+  bytes.fill(0xff);
+  const view = new DataView(bytes.buffer);
+  bytes.set(Buffer.from('LBJL', 'ascii'), 0);
+  bytes[4] = 1;
+  bytes[5] = 60;
+  view.setUint16(8, 27395, true);
+  view.setUint16(10, 899, true);
+  view.setUint32(12, 32, true);
+  view.setUint32(16, 74312, true);
+  view.setUint32(20, 74312, true);
+  view.setUint32(24, 74344, true);
+  return bytes;
+}
+
+test('K1 locomotive allocation table is at 0x164000', () => {
+  const alloc = T.TABLES.find(t => t.key === 'locoAlloc');
+  assert.ok(alloc);
+  assert.equal(alloc.segments[0].base, 0x164000);
+  assert.equal(alloc.segments[0].size, 0x14000);
+  assert.equal(alloc.segments[0].magic, 'LBJL');
+  const parsed = T.normalizeTable(allocImage());
+  assert.equal(parsed.table, alloc);
+  assert.equal(parsed.count, 27395);
+  assert.equal(parsed.total, 74344);
+});

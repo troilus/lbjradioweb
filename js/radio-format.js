@@ -57,12 +57,13 @@
   const APP_MAGIC = 0x31504146;      // "FAP1" little-endian
   const APP_FLAG_COMMITTED = 1;
   // Header version 2 (v5.7 pooled storage): the code lives in pool pages its
-  // map lists (the one resource-free block 0x164000..0x18DFFF, pages 98..139).
+  // map lists (0x178000..0x18DFFF, pages 118..139; 0x164000..0x177FFF is the
+  // locomotive allocation table).
   const APP_HDR_POOLED = 2;
   const APP_FLAG_PAGED = 0x1000;
   const APP_MAP_OFFSET = 0x64;
   const APP_MAP_MAX = 64;
-  const APP_POOL_PAGE_FIRST = 98;
+  const APP_POOL_PAGE_FIRST = 118;
   const APP_POOL_PAGE_LAST = 139;
   const APP_POOL_MAX_CODE = APP_MAP_MAX * 0x1000;
 
