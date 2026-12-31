@@ -22,17 +22,23 @@ function routeImage() {
   const view = new DataView(bytes.buffer);
   bytes.set(Buffer.from('LBJS', 'ascii'), 0);
   bytes[4] = 1;
-  view.setUint32(28, 7206, true);
-  bytes.set(Buffer.from('LBJR', 'ascii'), 0x3000);
-  bytes[0x3004] = 1;
-  view.setUint16(0x3000 + 8, 14189, true);
-  view.setUint32(0x3000 + 24, 136682, true);
-  bytes.set(Buffer.from('LBJA', 'ascii'), 0x25000);
-  bytes[0x25004] = 1;
-  bytes[0x25005] = 10;
-  view.setUint16(0x25000 + 8, 3931, true);
-  view.setUint32(0x25000 + 12, 32, true);
-  view.setUint32(0x25000 + 16, 6133, true);
+  view.setUint32(28, 7278, true);
+  bytes.set(Buffer.from('LBJR', 'ascii'), 0x2000);
+  bytes[0x2004] = 1;
+  view.setUint16(0x2000 + 8, 14673, true);
+  view.setUint16(0x2000 + 10, 14456, true);
+  view.setUint32(0x2000 + 24, 139251, true);
+  bytes.set(Buffer.from('LBJA', 'ascii'), 0x24000);
+  bytes[0x24004] = 1;
+  bytes[0x24005] = 10;
+  view.setUint16(0x24000 + 8, 4010, true);
+  view.setUint32(0x24000 + 12, 32, true);
+  view.setUint32(0x24000 + 16, 7256, true);
+  bytes.set(Buffer.from('LBJX', 'ascii'), 0x26000);
+  bytes[0x26004] = 1;
+  view.setUint16(0x26000 + 8, 217, true);
+  view.setUint16(0x26000 + 12, 77, true);
+  view.setUint32(0x26000 + 16, 2121, true);
   return bytes;
 }
 
@@ -55,33 +61,36 @@ test('K10 RailRadio tables target 0x1B0000 / 0x1B1000 with the same format', () 
   assert.equal(model.total, 32);
 });
 
-test('K1/K5 V3 route table is split over 0x013000, 0x1DE000 and 0x016000', () => {
+test('K1/K5 V3 route table is split over 0x013000, 0x1DE000, 0x016000 and 0x015000', () => {
   const route = T.TABLES.find(t => t.key === 'railRoutes');
   assert.ok(route);
   assert.equal(route.segments[0].base, 0x013000);
-  assert.equal(route.segments[0].size, 0x3000);
+  assert.equal(route.segments[0].size, 0x2000);
   assert.equal(route.segments[1].base, 0x1DE000);
   assert.equal(route.segments[1].size, 0x22000);
   assert.equal(route.segments[2].base, 0x016000);
   assert.equal(route.segments[2].size, 0x2000);
   assert.equal(route.segments[2].magic, 'LBJA');
+  assert.equal(route.segments[3].base, 0x015000);
+  assert.equal(route.segments[3].size, 0x1000);
+  assert.equal(route.segments[3].magic, 'LBJX');
   const parsed = T.normalizeTable(routeImage());
   assert.equal(parsed.table, route);
-  assert.equal(parsed.count, 14189);
-  assert.equal(parsed.total, 7206 + 136682 + 6133);
+  assert.equal(parsed.count, 14673);
+  assert.equal(parsed.total, 7278 + 139251 + 7256 + 2121);
 });
 
 test('route table rejects bad segment headers and sizes', () => {
   const badMagic = routeImage();
-  badMagic.set(Buffer.from('XXXX', 'ascii'), 0x3000);
+  badMagic.set(Buffer.from('XXXX', 'ascii'), 0x2000);
   assert.throws(() => T.normalizeTable(badMagic), e => e.code === 'TABLE_MAGIC');
 
   const badVersion = routeImage();
-  badVersion[0x3004] = 2;
+  badVersion[0x2004] = 2;
   assert.throws(() => T.normalizeTable(badVersion), e => e.code === 'TABLE_VERSION');
 
   const badLength = routeImage();
-  new DataView(badLength.buffer).setUint32(0x3000 + 24, 0x22001, true);
+  new DataView(badLength.buffer).setUint32(0x2000 + 24, 0x22001, true);
   assert.throws(() => T.normalizeTable(badLength), e => e.code === 'TABLE_LENGTH');
 
   const badSize = routeImage().subarray(0, 0x26000);
