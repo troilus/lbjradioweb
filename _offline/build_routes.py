@@ -41,7 +41,7 @@ LBJR (little endian, 32-byte header):
   16 prefix_off u32 = 32
   20 records_off u32 = 32 + prefix_count * 8
   24 total_len u32 (main segment used bytes)
-  28 reserved u32
+  28 data_version u32 (meta.js "ver", e.g. 20270105)
   prefix group 8 B: prefix[2], count u16, start_index u32
   records: 77 bits little-endian, sorted by train number within each group:
     number 14, origin 10, dest 10, km 13, dep 11 (2047 = no times),
@@ -275,6 +275,8 @@ def build_data(routes, meta):
 
     prefix_off = 32
     records_off = prefix_off + len(group_table) * 8
+    ver_s = re.sub(r"\D", "", str((meta or {}).get("ver", "")))
+    data_version = int(ver_s[:8]) if ver_s else 0
     max_main = ((DATA_SIZE - records_off) * 8) // 77
     main_records = min(train_count, (max_main // 8) * 8)
     if main_records <= 0:
@@ -295,7 +297,7 @@ def build_data(routes, meta):
     struct.pack_into("<4sBBHHHHHIIII", out, 0,
                      b"LBJR", 1, len(group_table), 0,
                      train_count, main_records, 77, 0,
-                     prefix_off, records_off, main_total, 0)
+                     prefix_off, records_off, main_total, data_version)
     pos = prefix_off
     for pfx, count, start in group_table:
         struct.pack_into("<2sHI", out, pos, pfx, count, start)

@@ -27,11 +27,6 @@
     const fileLabel = document.getElementById("fontFileLabel");
     const fileName = document.getElementById("fontFileName");
 
-    const tableLoadBtn = document.getElementById("tableLoadBtn");
-    const tableWriteBtn = document.getElementById("tableWriteBtn");
-    const tableFileInput = document.getElementById("tableFile");
-    const tableFileName = document.getElementById("tableFileName");
-
     const rows = {
         font16: document.getElementById("font16Status"),
         font8: document.getElementById("font8Status"),
@@ -40,11 +35,42 @@
         railRoutes: document.getElementById("railRoutesStatus"),
         locoAlloc: document.getElementById("locoAllocStatus")
     };
+    const dataVersionEl = document.getElementById("dataVersionBadge");
+
+    const tableGroups = {
+        basic: {
+            keys: ["trainTypes", "locoModels"],
+            loadBtn: document.getElementById("tableLoadBtn"),
+            writeBtn: document.getElementById("tableWriteBtn"),
+            fileInput: document.getElementById("tableFile"),
+            fileName: document.getElementById("tableFileName"),
+            fileLabel: document.getElementById("tableFileLabel"),
+            pickLabel: document.getElementById("tablePickLabel")
+        },
+        routes: {
+            keys: ["railRoutes"],
+            loadBtn: document.getElementById("railRoutesLoadBtn"),
+            writeBtn: document.getElementById("railRoutesWriteBtn"),
+            fileInput: document.getElementById("railRoutesFile"),
+            fileName: document.getElementById("railRoutesFileName"),
+            fileLabel: document.getElementById("railRoutesFileLabel"),
+            pickLabel: document.getElementById("railRoutesPickLabel")
+        },
+        alloc: {
+            keys: ["locoAlloc"],
+            loadBtn: document.getElementById("locoAllocLoadBtn"),
+            writeBtn: document.getElementById("locoAllocWriteBtn"),
+            fileInput: document.getElementById("locoAllocFile"),
+            fileName: document.getElementById("locoAllocFileName"),
+            fileLabel: document.getElementById("locoAllocFileLabel"),
+            pickLabel: document.getElementById("locoAllocPickLabel")
+        }
+    };
 
     const loaded = new Map();    // font key -> { font, bytes, source }
-    const loadedTables = new Map(); // table key -> { table, bytes, source }
+    const loadedTables = new Map(); // table key -> { table, bytes, source, dataVersion }
     let loadSequence = 0;
-    let tableLoadSequence = 0;
+    const tableLoadSequences = { basic: 0, routes: 0, alloc: 0 };
 
     // ---- Status -------------------------------------------------------------
 
@@ -73,9 +99,14 @@
         if (loadBtn) loadBtn.disabled = busy;
         if (writeBtn) writeBtn.disabled = busy || loaded.size === 0;
         if (fileInput) fileInput.disabled = busy;
-        if (tableLoadBtn) tableLoadBtn.disabled = busy;
-        if (tableWriteBtn) tableWriteBtn.disabled = busy || loadedTables.size === 0;
-        if (tableFileInput) tableFileInput.disabled = busy;
+        for (const group of Object.values(tableGroups)) {
+            if (group.loadBtn) group.loadBtn.disabled = busy;
+            if (group.writeBtn) {
+                group.writeBtn.disabled = busy ||
+                    !group.keys.some(key => loadedTables.has(key));
+            }
+            if (group.fileInput) group.fileInput.disabled = busy;
+        }
     }
 
     function renderTableRow(key) {
@@ -87,8 +118,22 @@
             el.dataset.state = "empty";
             return;
         }
-        el.textContent = `${entry.source}（${format.formatBytes(entry.bytes.length)}）`;
+        const version = entry.dataVersion ? ` · 数据版本 ${entry.dataVersion}` : "";
+        el.textContent = `${entry.source}（${format.formatBytes(entry.bytes.length)}）${version}`;
         el.dataset.state = "ready";
+    }
+
+    function updateDataVersions() {
+        if (!dataVersionEl) return;
+        const route = loadedTables.get("railRoutes");
+        const alloc = loadedTables.get("locoAlloc");
+        const parts = [];
+        if (route && route.dataVersion) parts.push(`线路 ${route.dataVersion}`);
+        if (alloc && alloc.dataVersion) parts.push(`配属 ${alloc.dataVersion}`);
+        dataVersionEl.textContent = parts.length
+            ? `数据版本：${parts.join(" / ")}`
+            : "数据版本：--";
+        dataVersionEl.dataset.state = parts.length ? "ready" : "empty";
     }
 
     function updateFileSummary() {
@@ -99,11 +144,13 @@
         if (fileLabel) fileLabel.classList.toggle("has-file", names.length > 0);
     }
 
-    function updateTableFileSummary() {
-        if (!tableFileName) return;
-        const names = Array.from(loadedTables.values()).map(entry => entry.source).filter(Boolean);
-        tableFileName.textContent = names.length ? names.join(", ") : "未选择文件";
-        tableFileName.classList.toggle("has-file", names.length > 0);
+    function updateTableFileSummary(groupKey) {
+        const group = tableGroups[groupKey];
+        if (!group || !group.fileName) return;
+        const names = group.keys.map(key => loadedTables.get(key))
+            .filter(Boolean).map(entry => entry.source).filter(Boolean);
+        group.fileName.textContent = names.length ? names.join(", ") : "未选择文件";
+        group.fileName.classList.toggle("has-file", names.length > 0);
     }
 
     ui.onBusyChange(updateButtons);
@@ -293,10 +340,14 @@
 
     // ---- External-flash data tables -----------------------------------------
 
-    function acceptTable(bytes, source) {
+    function acceptTable(bytes, source, groupKey) {
+        const group = tableGroups[groupKey];
         let parsed;
         try {
             parsed = radioTables.normalizeTable(bytes);
+            if (group && !group.keys.includes(parsed.table.key)) {
+                throw new Error(`不是本组数据表（${parsed.table.label}）`);
+            }
         } catch (error) {
             ui.log(`数据表 ${source} 无效：${error?.message ?? String(error)}`, "error");
             return false;
@@ -304,31 +355,37 @@
         loadedTables.set(parsed.table.key, {
             table: parsed.table,
             bytes: parsed.bytes,
-            source: source
+            source: source,
+            dataVersion: parsed.dataVersion || null
         });
         renderTableRow(parsed.table.key);
-        updateTableFileSummary();
+        updateTableFileSummary(groupKey);
+        updateDataVersions();
         updateButtons();
-        ui.log(`已加载${parsed.table.label}：${source}（${format.formatBytes(parsed.bytes.length)}）`, "success");
+        const version = parsed.dataVersion ? `，数据版本 ${parsed.dataVersion}` : "";
+        ui.log(`已加载${parsed.table.label}：${source}（${format.formatBytes(parsed.bytes.length)}${version}）`, "success");
         return true;
     }
 
-    async function loadTablesNetwork() {
+    async function loadTablesNetwork(groupKey) {
+        const group = tableGroups[groupKey];
+        if (!group) return;
         const token = ui.beginOperation("load-tables");
         if (!token) return;
 
-        const sequence = ++tableLoadSequence;
+        const sequence = ++tableLoadSequences[groupKey];
         ui.showLog();
         try {
             for (const table of radioTables.TABLES) {
-                if (sequence !== tableLoadSequence) return;
+                if (!group.keys.includes(table.key)) continue;
+                if (sequence !== tableLoadSequences[groupKey]) return;
                 ui.log(`正在下载${table.label}…`, "info");
                 const response = await fetch(`${table.url}?v=${Date.now()}`, { cache: "no-store" });
                 if (!response.ok) {
                     throw new Error(`下载 ${table.file} 失败（HTTP ${response.status}）`);
                 }
                 const bytes = new Uint8Array(await response.arrayBuffer());
-                acceptTable(bytes, table.file);
+                acceptTable(bytes, table.file, groupKey);
             }
         } catch (error) {
             ui.log(t("error", error?.message ?? String(error)), "error");
@@ -338,9 +395,10 @@
         }
     }
 
-    function loadTableFiles(fileList) {
+    function loadTableFiles(groupKey, fileList) {
+        const group = tableGroups[groupKey];
         const files = Array.from(fileList || []);
-        if (!files.length) return;
+        if (!group || !files.length) return;
 
         const token = ui.beginOperation("load-tables");
         if (!token) return;
@@ -350,25 +408,28 @@
             for (const file of files) {
                 try {
                     const bytes = new Uint8Array(await file.arrayBuffer());
-                    acceptTable(bytes, file.name);
+                    acceptTable(bytes, file.name, groupKey);
                 } catch (error) {
                     ui.log(t("error", error?.message ?? String(error)), "error");
                 }
             }
         })().finally(() => {
-            if (tableFileInput) tableFileInput.value = "";
+            if (group.fileInput) group.fileInput.value = "";
             ui.endOperation(token);
             updateButtons();
         });
     }
 
-    async function writeTables() {
-        if (!loadedTables.size) return;
+    async function writeTables(groupKey) {
+        const group = tableGroups[groupKey];
+        if (!group) return;
+        const entries = group.keys.map(key => loadedTables.get(key)).filter(Boolean);
+        if (!entries.length) return;
 
-        const labels = Array.from(loadedTables.values()).map(entry => entry.table.label).join(" + ");
+        const labels = entries.map(entry => entry.table.label).join(" + ");
         if (!(await ui.confirm({
             title: "写入数据表",
-            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这些数据表，不会改字库、信道、设置或校准数据。线路时刻表会占用 0x015000/0x016000 和 0x1DE000 起的 Sonic 4K 预留区，机车配属表会占用 0x164000 起的原 pooled app 区。继续？`,
+            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖该数据表，不会改字库、信道、设置或校准数据。线路时刻表会占用 0x015000/0x016000 和 0x1DE000 起的 Sonic 4K 预留区，机车配属表会占用 0x164000 起的原 pooled app 区。继续？`,
             confirmLabel: "写入数据表",
             danger: true
         }))) return;
@@ -380,7 +441,6 @@
         ui.setProgressVisible(true);
         ui.updateProgress(0);
 
-        const entries = Array.from(loadedTables.values());
         let total = 0;
         for (const entry of entries) total += entry.bytes.length;
         let done = 0;
@@ -478,15 +538,22 @@
     if (fileInput) {
         fileInput.addEventListener("change", () => loadLocalFiles(fileInput.files));
     }
-    if (tableLoadBtn) tableLoadBtn.addEventListener("click", () => { void loadTablesNetwork(); });
-    if (tableWriteBtn) tableWriteBtn.addEventListener("click", () => { void writeTables(); });
-    if (tableFileInput) {
-        tableFileInput.addEventListener("change", () => loadTableFiles(tableFileInput.files));
+    for (const [groupKey, group] of Object.entries(tableGroups)) {
+        if (group.loadBtn) {
+            group.loadBtn.addEventListener("click", () => { void loadTablesNetwork(groupKey); });
+        }
+        if (group.writeBtn) {
+            group.writeBtn.addEventListener("click", () => { void writeTables(groupKey); });
+        }
+        if (group.fileInput) {
+            group.fileInput.addEventListener("change", () => loadTableFiles(groupKey, group.fileInput.files));
+        }
     }
 
     images.FONTS.forEach(font => renderRow(font.key));
     radioTables.TABLES.forEach(table => renderTableRow(table.key));
     updateFileSummary();
-    updateTableFileSummary();
+    Object.keys(tableGroups).forEach(key => updateTableFileSummary(key));
+    updateDataVersions();
     updateButtons();
 })();

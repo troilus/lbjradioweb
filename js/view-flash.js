@@ -38,6 +38,9 @@
     // ---- Selection ----------------------------------------------------------
 
     function changelogKeyForEntry(entry) {
+        if (entry && entry.base === "LBJRADIO-font" && entry.version === "5.6.27") {
+            return "flashChangelogLbjV5627";
+        }
         if (entry && entry.base === "LBJRADIO-font" && entry.version === "5.6.26") {
             return "flashChangelogLbjV5626";
         }

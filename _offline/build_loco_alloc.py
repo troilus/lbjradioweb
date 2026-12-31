@@ -22,7 +22,7 @@ Binary layout (little endian, 32-byte header):
   16 offsets_off u32 (allocation string offsets, alloc_count+1 u16)
   20 strings_off u32 (allocation string pool, GB2312, no NUL)
   24 total_len u32 (used bytes)
-  28 reserved u32
+  28 data_version u32 (source data/version.txt or build date YYYYMMDD)
 
   group entry 12 B (sorted by model_code):
     model_code u16, count u16, data_off u32, delta_len u16, reserved u16
@@ -36,7 +36,9 @@ Usage:
 """
 
 import argparse
+import datetime
 import json
+import re
 import struct
 from pathlib import Path
 
@@ -70,7 +72,24 @@ def gb2312(text):
         return text.encode("gb2312", "replace")
 
 
-def build(raw, model_names):
+def resolve_version(raw_path, version_arg):
+    text = version_arg
+    if not text:
+        vf = Path(raw_path).with_name("version.txt")
+        if vf.exists():
+            text = vf.read_text(encoding="utf-8", errors="ignore").strip()
+        else:
+            text = datetime.date.today().strftime("%Y%m%d")
+    digits = re.sub(r"\D", "", str(text))
+    if not digits:
+        raise SystemExit(f"invalid data version: {text!r}")
+    value = int(digits[:8])
+    if value > 0xFFFFFFFF:
+        raise SystemExit(f"data version too large: {value}")
+    return value
+
+
+def build(raw, model_names, data_version=0):
     if not isinstance(raw, dict):
         raise SystemExit("raw_result.json is not an object")
     items = []
@@ -169,6 +188,7 @@ def build(raw, model_names):
     out[5] = len(prefixes)
     struct.pack_into("<HH", out, 8, entry_count, len(alloc_list))
     struct.pack_into("<IIII", out, 12, header_size, offsets_off, strings_off, total)
+    struct.pack_into("<I", out, 28, data_version)
     gpos = header_size
     for code, count, data_off, delta_len, block in entries:
         struct.pack_into("<HHIHH", out, gpos, code, count, data_off, delta_len, 0)
@@ -189,18 +209,21 @@ def main():
     parser.add_argument("--models", default=str(MODELS_FILE),
                         help="path to archive/tables/loco-models.bin")
     parser.add_argument("--out", default=str(OUT_FILE))
+    parser.add_argument("--version", default="",
+                        help="data version YYYYMMDD (default: raw sibling version.txt or today)")
     args = parser.parse_args()
 
     model_names = load_model_names(args.models)
     raw = json.loads(Path(args.raw).read_text(encoding="utf-8"))
-    image, total, entries, groups, allocs, pool, skipped = build(raw, model_names)
+    version = resolve_version(args.raw, args.version)
+    image, total, entries, groups, allocs, pool, skipped = build(raw, model_names, version)
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(image)
     print(f"wrote {out_path}: {len(image)} B "
           f"(used {total}/{SIZE} B at 0x{BASE:06X})")
     print(f"  {entries} locomotives, {groups} models, {allocs} allocations "
-          f"({pool} B strings), skipped {skipped}")
+          f"({pool} B strings), skipped {skipped}, version {version}")
 
 
 if __name__ == "__main__":

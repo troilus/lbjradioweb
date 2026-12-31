@@ -208,7 +208,8 @@ preset）：取消了应用续跑日志，在 App 里旋钮关机后开机回到
 按版本号给出更新日志，发新版时要在 `locales/*.js` 加 `flashChangelogK10V00x`。
 LBJRADIO-cn / LBJRADIO-font 5.6.23 的更新日志 key 是
 `flashChangelogLbjV5623`；LBJRADIO-font 5.6.24 是 `flashChangelogLbjV5624`，
-5.6.25 是 `flashChangelogLbjV5625`，5.6.26 是 `flashChangelogLbjV5626`
+5.6.25 是 `flashChangelogLbjV5625`，5.6.26 是 `flashChangelogLbjV5626`，
+5.6.27（LBJRADIO-font）是 `flashChangelogLbjV5627`
 （`locales/zh.js`，网站仅中文）。
 LBJRADIO-cn 停在 5.6.23，不再更新。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收
@@ -383,7 +384,9 @@ K10 标签的「字库」（`data-route="k10assets"`，`js/view-k10assets.js`，
   `APP_POOL_PAGE_FIRST` 已同步改为 118）。数据源使用 fork
   `troilus/CR-Locomotive-Allocation`（补了 FXD3-J/FXD1-J 下关站列表抓取），
   `lbjradioweb` 的 `.github/workflows/update-loco-alloc.yml` 是手动触发的重建
-  并提交 `loco-alloc.bin` 的 Action。
+  并提交 `loco-alloc.bin` 的 Action。刷写字库页把基础表、线路时刻表和机车配属表
+  分成三个独立加载/写入区块；`LBJR`/`LBJL` 头 offset 28 存数据版本，加载后
+  状态行和左下角 `数据版本：线路 YYYYMMDD / 配属 YYYYMMDD` 显示。
 - 页面逐块写完后用 `0x0748` 读回逐字节校验；K10 固件没有 `0x073E` CRC 命令。
   `js/font-image.js` / `js/radio-tables.js` 分别暴露 `K10_FONTS` / `K10_TABLES`，
   默认 `FONTS` / `TABLES` 保持 K1 地址不变。

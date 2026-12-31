@@ -28,6 +28,7 @@ function routeImage() {
   view.setUint16(0x2000 + 8, 14673, true);
   view.setUint16(0x2000 + 10, 14456, true);
   view.setUint32(0x2000 + 24, 139251, true);
+  view.setUint32(0x2000 + 28, 20270105, true);
   bytes.set(Buffer.from('LBJA', 'ascii'), 0x24000);
   bytes[0x24004] = 1;
   bytes[0x24005] = 10;
@@ -78,6 +79,7 @@ test('K1/K5 V3 route table is split over 0x013000, 0x1DE000, 0x016000 and 0x0150
   assert.equal(parsed.table, route);
   assert.equal(parsed.count, 14673);
   assert.equal(parsed.total, 7278 + 139251 + 7256 + 2121);
+  assert.equal(parsed.dataVersion, '20270105');
 });
 
 test('route table rejects bad segment headers and sizes', () => {
@@ -110,6 +112,7 @@ function allocImage() {
   view.setUint32(16, 74312, true);
   view.setUint32(20, 74312, true);
   view.setUint32(24, 74344, true);
+  view.setUint32(28, 20261231, true);
   return bytes;
 }
 
@@ -123,4 +126,5 @@ test('K1 locomotive allocation table is at 0x164000', () => {
   assert.equal(parsed.table, alloc);
   assert.equal(parsed.count, 27395);
   assert.equal(parsed.total, 74344);
+  assert.equal(parsed.dataVersion, '20261231');
 });

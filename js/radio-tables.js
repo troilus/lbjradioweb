@@ -121,13 +121,18 @@
       bytes.byteOffset + dataSeg.offset, dataSeg.size);
     const count = dataView.getUint16(8, true);
     let total = 0;
+    let dataVersion = null;
     for (const seg of table.segments) {
       const view = new DataView(bytes.buffer, bytes.byteOffset + seg.offset, seg.size);
       const totalOffset = seg.magic === 'LBJS' ? 28
         : (seg.magic === 'LBJR' ? 24 : (seg.magic === 'LBJL' ? 24 : 16));
       total += view.getUint32(totalOffset, true);
+      if (seg.magic === 'LBJR' || seg.magic === 'LBJL') {
+        const ver = view.getUint32(28, true);
+        if (ver > 0 && ver !== 0xFFFFFFFF) dataVersion = String(ver);
+      }
     }
-    return { table, bytes, count, total };
+    return { table, bytes, count, total, dataVersion };
   }
 
   function normalizeTable(input, tables) {
@@ -167,7 +172,7 @@
     if (total < 16 || total > table.size) {
       throw tableError('TABLE_LENGTH', 'invalid table length');
     }
-    return { table, bytes, count, total };
+    return { table, bytes, count, total, dataVersion: null };
   }
 
   return { SECTOR_SIZE, TABLES, K10_TABLES, normalizeTable };
