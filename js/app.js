@@ -1,4 +1,4 @@
-/* LBJ Log view wiring.
+/* LBJ / TNC Log view wiring.
  *
  * Shell behaviour (console, progress, serial status pill, theme, routing) lives
  * in js/ui.js; the read flow follows UV Studio's js/flash.js (flash.js?v=84).
@@ -8,62 +8,97 @@
 
     const ui = window.UVToolsUI;
     const L = window.UVTOOLS_LBJ_LOG;
+    const T = window.UVTOOLS_TNC_LOG;
     const serial = window.LBJSerial;
     const t = ui.t;
 
-    const readBtn = document.getElementById("lbjReadBtn");
-    const resultsEl = document.getElementById("lbjResults");
-    const metaEl = document.getElementById("lbjMeta");
-    const rowsEl = document.getElementById("lbjRows");
-    const emptyEl = document.getElementById("lbjEmpty");
-    const filterEl = document.getElementById("lbjFilter");
-    const csvDownload = document.getElementById("lbjCsvDownload");
-    const csvLink = document.getElementById("lbjCsvLink");
-    const binDownload = document.getElementById("lbjBinDownload");
-    const binLink = document.getElementById("lbjBinLink");
+    const views = {
+        lbj: {
+            readBtn: document.getElementById("lbjReadBtn"),
+            resultsEl: document.getElementById("lbjResults"),
+            metaEl: document.getElementById("lbjMeta"),
+            rowsEl: document.getElementById("lbjRows"),
+            emptyEl: document.getElementById("lbjEmpty"),
+            filterEl: document.getElementById("lbjFilter"),
+            csvDownload: document.getElementById("lbjCsvDownload"),
+            csvLink: document.getElementById("lbjCsvLink"),
+            binDownload: document.getElementById("lbjBinDownload"),
+            binLink: document.getElementById("lbjBinLink"),
+            module: L,
+            readFn: "readLog",
+            op: "read-lbj-log",
+            prefix: "lbj"
+        },
+        tnc: {
+            readBtn: document.getElementById("tncReadBtn"),
+            resultsEl: document.getElementById("tncResults"),
+            metaEl: document.getElementById("tncMeta"),
+            rowsEl: document.getElementById("tncRows"),
+            emptyEl: document.getElementById("tncEmpty"),
+            filterEl: document.getElementById("tncFilter"),
+            csvDownload: document.getElementById("tncCsvDownload"),
+            csvLink: document.getElementById("tncCsvLink"),
+            binDownload: document.getElementById("tncBinDownload"),
+            binLink: document.getElementById("tncBinLink"),
+            module: T,
+            readFn: "readTncLog",
+            op: "read-tnc-log",
+            prefix: "tnc"
+        }
+    };
 
-    let parsedRows = [];
-    let csvUrl = null;
-    let binUrl = null;
+    const state = {
+        lbj: { rows: [], csvUrl: null, binUrl: null },
+        tnc: { rows: [], csvUrl: null, binUrl: null }
+    };
 
-    // ---- Table --------------------------------------------------------------
+    // ---- Tables -------------------------------------------------------------
 
-    function renderRows() {
-        if (!rowsEl) return;
-        const needle = (filterEl?.value ?? "").trim().toLowerCase();
+    function renderRows(kind) {
+        const v = views[kind];
+        const st = state[kind];
+        if (!v || !v.rowsEl) return;
+        const needle = (v.filterEl?.value ?? "").trim().toLowerCase();
         const rows = needle
-            ? parsedRows.filter(row =>
+            ? st.rows.filter(row =>
                 String(row.train).toLowerCase().includes(needle) ||
                 String(row.loco_number).toLowerCase().includes(needle))
-            : parsedRows;
+            : st.rows;
 
-        rowsEl.innerHTML = rows.map(row => "<tr>" + L.COLUMNS.map(column =>
+        v.rowsEl.innerHTML = rows.map(row => "<tr>" + v.module.COLUMNS.map(column =>
             `<td>${ui.escapeHtml(row[column])}</td>`).join("") + "</tr>").join("");
 
-        if (emptyEl) emptyEl.hidden = rows.length > 0;
+        if (v.emptyEl) v.emptyEl.hidden = rows.length > 0;
     }
 
-    if (filterEl) filterEl.addEventListener("input", renderRows);
-
-    function updateReadButton() {
-        if (!readBtn) return;
-        readBtn.disabled = ui.isBusy();
+    for (const kind of Object.keys(views)) {
+        const v = views[kind];
+        if (v.filterEl) v.filterEl.addEventListener("input", () => renderRows(kind));
     }
 
-    ui.onBusyChange(updateReadButton);
+    function updateReadButtons() {
+        for (const v of Object.values(views)) {
+            if (v.readBtn) v.readBtn.disabled = ui.isBusy();
+        }
+    }
+
+    ui.onBusyChange(updateReadButtons);
 
     // ---- Read flow (UV Studio flash.js dump flow) ---------------------------
 
-    async function readLbjLog() {
-        const token = ui.beginOperation("read-lbj-log");
+    async function readLog(kind) {
+        const v = views[kind];
+        const st = state[kind];
+        if (!v || !v.module) return;
+        const token = ui.beginOperation(v.op);
         if (!token) return;
 
         ui.showLog();
         ui.setProgressVisible(true);
         ui.updateProgress(0);
-        if (resultsEl) resultsEl.hidden = true;
-        if (csvDownload) csvDownload.style.display = "none";
-        if (binDownload) binDownload.style.display = "none";
+        if (v.resultsEl) v.resultsEl.hidden = true;
+        if (v.csvDownload) v.csvDownload.style.display = "none";
+        if (v.binDownload) v.binDownload.style.display = "none";
 
         try {
             if (!serial.isSupported()) {
@@ -71,50 +106,50 @@
             }
 
             if (!serial.isConnected()) await serial.connect();
-            ui.log(t("lbjReading"), "info");
+            ui.log(t(`${v.prefix}Reading`), "info");
 
             const device = await serial.requestDeviceInfo();
             if (!(await serial.hasExternalFlashSupport(device.timestamp))) {
                 throw new Error(t("lbjUnsupported"));
             }
 
-            const image = await serial.readLog(device.timestamp, fraction => {
+            const image = await serial[v.readFn](device.timestamp, fraction => {
                 ui.updateProgress(fraction * 100);
                 void ui.paint();
             });
 
-            const parsed = L.parseLog(image);
-            parsedRows = parsed.rows;
+            const parsed = v.module.parseLog(image);
+            st.rows = parsed.rows;
 
-            if (csvUrl) { URL.revokeObjectURL(csvUrl); csvUrl = null; }
-            if (binUrl) { URL.revokeObjectURL(binUrl); binUrl = null; }
+            if (st.csvUrl) { URL.revokeObjectURL(st.csvUrl); st.csvUrl = null; }
+            if (st.binUrl) { URL.revokeObjectURL(st.binUrl); st.binUrl = null; }
 
             /* Reveal the download chips the way flash.js does (css/tools.css
                keeps .download-link at display:none until we show it). */
-            if (csvLink && csvDownload) {
-                csvUrl = URL.createObjectURL(new Blob(
-                    [L.rowsToCsv(parsed.rows, { chinese: window.uvStudioI18n?.lang === "zh" })],
+            if (v.csvLink && v.csvDownload) {
+                st.csvUrl = URL.createObjectURL(new Blob(
+                    [v.module.rowsToCsv(parsed.rows, { chinese: window.uvStudioI18n?.lang === "zh" })],
                     { type: "text/csv;charset=utf-8" }));
-                csvLink.href = csvUrl;
-                csvDownload.style.display = "flex";
+                v.csvLink.href = st.csvUrl;
+                v.csvDownload.style.display = "flex";
             }
-            if (binLink && binDownload) {
-                binUrl = URL.createObjectURL(
+            if (v.binLink && v.binDownload) {
+                st.binUrl = URL.createObjectURL(
                     new Blob([image], { type: "application/octet-stream" }));
-                binLink.href = binUrl;
-                binDownload.style.display = "flex";
+                v.binLink.href = st.binUrl;
+                v.binDownload.style.display = "flex";
             }
 
-            if (metaEl) {
-                const zone = `0x${L.LOG_BASE.toString(16).toUpperCase()}..0x${(L.LOG_BASE + L.LOG_SIZE - 1).toString(16).toUpperCase()}`;
-                metaEl.textContent = t("lbjMeta", parsed.valid, parsed.unwritten, parsed.badCrc, zone);
+            if (v.metaEl) {
+                const zone = `0x${v.module.LOG_BASE.toString(16).toUpperCase()}..0x${(v.module.LOG_BASE + v.module.LOG_SIZE - 1).toString(16).toUpperCase()}`;
+                v.metaEl.textContent = t(`${v.prefix}Meta`, parsed.valid, parsed.unwritten, parsed.badCrc, zone);
             }
-            if (resultsEl) resultsEl.hidden = false;
-            if (filterEl) filterEl.value = "";
-            renderRows();
+            if (v.resultsEl) v.resultsEl.hidden = false;
+            if (v.filterEl) v.filterEl.value = "";
+            renderRows(kind);
 
             ui.updateProgress(100);
-            ui.log(t("lbjReadDone", parsed.valid, device.name || "radio"), "success");
+            ui.log(t(`${v.prefix}ReadDone`, parsed.valid, device.name || "radio"), "success");
             setTimeout(() => ui.setProgressVisible(false), 800);
         } catch (error) {
             ui.setProgressVisible(false);
@@ -124,7 +159,10 @@
         }
     }
 
-    if (readBtn) readBtn.addEventListener("click", () => { void readLbjLog(); });
+    for (const kind of Object.keys(views)) {
+        const v = views[kind];
+        if (v.readBtn) v.readBtn.addEventListener("click", () => { void readLog(kind); });
+    }
 
     // ---- Boot ---------------------------------------------------------------
 

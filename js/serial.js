@@ -101,9 +101,11 @@
         0x21, 0x35, 0xd5, 0x40, 0x13, 0x03, 0xe9, 0x80
     ]);
 
-    // LBJ log zone: 8 × 4 KiB of external flash, read by physical address.
+    // LBJ log zone: 4 × 4 KiB at 0x018000; TNC log zone: 4 × 4 KiB at 0x01C000.
     const LOG_BASE = 0x018000;
-    const LOG_SIZE = 0x8000;
+    const LOG_SIZE = 0x4000;
+    const TNC_LOG_BASE = 0x01C000;
+    const TNC_LOG_SIZE = 0x4000;
     // The firmware 0x0739 reply payload is capped at 128 bytes (PY25Q16_RAW_CHUNK_SIZE).
     const READ_CHUNK = 128;
     const COMMAND_TIMEOUT_MS = 2000;
@@ -601,16 +603,24 @@
         return reply.getUint32(8, true) >>> 0;
     }
 
-    // ---- The LBJ zone walk -------------------------------------------------
+    // ---- The LBJ / TNC zone walks -----------------------------------------
 
-    async function readLog(timestamp, onProgress) {
-        const image = new Uint8Array(LOG_SIZE);
-        for (let offset = 0; offset < LOG_SIZE; offset += READ_CHUNK) {
-            const length = Math.min(READ_CHUNK, LOG_SIZE - offset);
-            image.set(await readExternalFlashChunk(LOG_BASE + offset, length, timestamp), offset);
-            if (onProgress) onProgress((offset + length) / LOG_SIZE);
+    async function readRegionImage(base, size, timestamp, onProgress) {
+        const image = new Uint8Array(size);
+        for (let offset = 0; offset < size; offset += READ_CHUNK) {
+            const length = Math.min(READ_CHUNK, size - offset);
+            image.set(await readExternalFlashChunk(base + offset, length, timestamp), offset);
+            if (onProgress) onProgress((offset + length) / size);
         }
         return image;
+    }
+
+    async function readLog(timestamp, onProgress) {
+        return readRegionImage(LOG_BASE, LOG_SIZE, timestamp, onProgress);
+    }
+
+    async function readTncLog(timestamp, onProgress) {
+        return readRegionImage(TNC_LOG_BASE, TNC_LOG_SIZE, timestamp, onProgress);
     }
 
     // ---- Calibration (EEPROM) ----------------------------------------------
@@ -1769,6 +1779,8 @@
         BAUDRATE,
         LOG_BASE,
         LOG_SIZE,
+        TNC_LOG_BASE,
+        TNC_LOG_SIZE,
         READ_CHUNK,
         FW_PAGE_SIZE,
         FW_MIN_BOOTLOADER,
@@ -1833,6 +1845,7 @@
         writeExternalFlashChunk,
         readExternalFlashCrc32,
         readLog,
+        readTncLog,
         calibrationOffset,
         readCalibration,
         writeCalibration,

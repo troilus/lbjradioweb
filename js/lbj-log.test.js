@@ -83,9 +83,9 @@ test('CRC8 matches the firmware vector (init 0x5A, poly 0x31)', () => {
 
 test('geometry matches the firmware zone and the Python exporter', () => {
   assert.equal(L.LOG_BASE, 0x018000);
-  assert.equal(L.LOG_SIZE, 0x8000);
+  assert.equal(L.LOG_SIZE, 0x4000);
   assert.equal(L.REC_SIZE, 32);
-  assert.equal(L.REC_COUNT, 1024);
+  assert.equal(L.REC_COUNT, 512);
   assert.deepEqual(L.COLUMNS, [
     'seq', 'time', 'uptime_s', 'train', 'direction', 'speed_kmh', 'km_post',
     'model', 'loco_number', 'route', 'distance_km'
@@ -185,13 +185,13 @@ test('scans the whole zone, skips blank and corrupt slots and sorts by sequence'
   corrupt[6] ^= 0x02;
   image.set(corrupt, 2 * L.REC_SIZE);
 
-  image.set(buildRecord({ train: '100', seq: 10 }), 900 * L.REC_SIZE);
+  image.set(buildRecord({ train: '100', seq: 10 }), 400 * L.REC_SIZE);
 
   const log = L.parseLog(image);
-  assert.equal(log.slots, 1024);
+  assert.equal(log.slots, 512);
   assert.equal(log.valid, 2);
   assert.equal(log.badCrc, 1);
-  assert.equal(log.unwritten, 1021);
+  assert.equal(log.unwritten, 509);
   assert.deepEqual(log.rows.map(row => row.seq), [10, 30]);
   assert.deepEqual(log.rows.map(row => row.train), ['100', '300']);
 });

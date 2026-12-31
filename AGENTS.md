@@ -209,7 +209,12 @@ preset）：取消了应用续跑日志，在 App 里旋钮关机后开机回到
 LBJRADIO-cn / LBJRADIO-font 5.6.23 的更新日志 key 是
 `flashChangelogLbjV5623`；LBJRADIO-font 5.6.24 是 `flashChangelogLbjV5624`，
 5.6.25 是 `flashChangelogLbjV5625`，5.6.26 是 `flashChangelogLbjV5626`，
-5.6.27（LBJRADIO-font）是 `flashChangelogLbjV5627`
+5.6.27（LBJRADIO-font）是 `flashChangelogLbjV5627`，5.6.28 是
+`flashChangelogLbjV5628`（去掉多系统支持、TDCS/TDC 统一为 TNC、TNC 日志保存）。
+车次日志页有“读取列车接近预警日志”（LBJ，0x018000..0x01BFFF，512×32 B）和
+“读取车次号校核日志”（TNC，0x01C000..0x01FFFF，256×64 B，原始 45 B 帧）两个
+按钮，分别导出 CSV/原始 16 KiB 镜像；`js/lbj-log.js` 和 `js/tnc-log.js` 保持与
+固件记录格式一致。
 （`locales/zh.js`，网站仅中文）。
 LBJRADIO-cn 停在 5.6.23，不再更新。
 `k5lbj-v1.1.2` 起老 K5 的 K 头写频线（38400）也能用网页/APP 的 `0x0740` 轮询收

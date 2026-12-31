@@ -148,10 +148,10 @@
                 <span class="nav-item-label" data-i18n="studio_nav_lbj_log">LBJ Log</span>
             </button>
             <button class="nav-item" data-route="k5tdcs" data-devices="k5v1"
-                    data-tool-view="k5tdcs" data-name="K5/K6 V1 LBJ/TDCS"
+                    data-tool-view="k5tdcs" data-name="K5/K6 V1 LBJ/TNC"
                     data-section-i18n="studio_nav_k5tdcs">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10"/><path d="M9 20V5"/><path d="M14 20v-7"/><path d="M19 20V8"/></svg>
-                <span class="nav-item-label" data-i18n="studio_nav_k5tdcs">K5/K6 V1 LBJ/TDCS 解码</span>
+                <span class="nav-item-label" data-i18n="studio_nav_k5tdcs">K5/K6 V1 LBJ/TNC 解码</span>
             </button>
             <a class="nav-item" data-devices="k5v1 k1v3 k10" href="https://cr.xanyi.eu.org/"
                target="_blank" rel="noopener noreferrer">
@@ -331,18 +331,22 @@
             </div>
 
             <!-- ─────────── LBJ Log ─────────── -->
+            <!-- 车次日志：LBJ 列车接近预警日志 + TNC 车次号校核日志 -->
             <div class="tool-view" id="lbj-log-content" role="region" hidden>
-                <p class="page-scope-warning" data-i18n="pageScopeWarning">此页面适用于UV-K1 K5/K6 v3版本机器</p>
+                <p class="page-scope-warning" data-i18n="pageScopeWarning">This page is for UV-K1 / K5/K6 V3 only</p>
                 <section class="section">
-                    <p class="tab-description" data-i18n="lbjDescription">Read the LBJ train log from the radio's external flash (0x018000–0x01FFFF, 1024 × 32 bytes) and export it as CSV.</p>
-                    <button id="lbjReadBtn" data-i18n="lbjRead">Read LBJ log</button>
+                    <p class="tab-description" data-i18n="lbjDescription">Read the LBJ and TNC train logs from the radio's external flash and export them as CSV or raw images.</p>
+                    <div class="output-actions firmware-actions">
+                        <button id="lbjReadBtn" data-i18n="lbjRead">读取列车接近预警日志</button>
+                        <button id="tncReadBtn" data-i18n="tncRead">读取车次号校核日志</button>
+                    </div>
                 </section>
 
                 <div class="download-link" id="lbjCsvDownload">
                     <a href="#" id="lbjCsvLink" download="lbj-log.csv"><svg class="dl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="lbjDownloadCsv">Download lbj-log.csv</span></a>
                 </div>
                 <div class="download-link" id="lbjBinDownload">
-                    <a href="#" id="lbjBinLink" download="lbj-log.bin"><svg class="dl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="lbjDownloadBin">Download lbj-log.bin (raw 32 KiB)</span></a>
+                    <a href="#" id="lbjBinLink" download="lbj-log.bin"><svg class="dl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="lbjDownloadBin">Download lbj-log.bin (raw 16 KiB)</span></a>
                 </div>
 
                 <div class="lbj-results" id="lbjResults" hidden>
@@ -362,11 +366,11 @@
                                     <th data-i18n="lbjColTime">时间</th>
                                     <th data-i18n="lbjColUptime">开机秒</th>
                                     <th data-i18n="lbjColTrain">车次</th>
-                                    <th data-i18n="lbjColDirection">上行下行</th>
+                                    <th data-i18n="lbjColDirection">上下行</th>
                                     <th data-i18n="lbjColSpeed">速度</th>
                                     <th data-i18n="lbjColKm">公里标</th>
                                     <th data-i18n="lbjColModel">车型</th>
-                                    <th data-i18n="lbjColLoco">车号</th>
+                                    <th data-i18n="lbjColLoco">机车</th>
                                     <th data-i18n="lbjColRoute">线路</th>
                                     <th data-i18n="lbjColDistance">距离</th>
                                 </tr>
@@ -376,9 +380,57 @@
                     </div>
                     <p class="tab-description" id="lbjEmpty" hidden data-i18n="lbjEmpty">No records yet.</p>
                 </div>
+
+                <div class="download-link" id="tncCsvDownload">
+                    <a href="#" id="tncCsvLink" download="tnc-log.csv"><svg class="dl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="tncDownloadCsv">Download tnc-log.csv</span></a>
+                </div>
+                <div class="download-link" id="tncBinDownload">
+                    <a href="#" id="tncBinLink" download="tnc-log.bin"><svg class="dl-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg><span data-i18n="tncDownloadBin">Download tnc-log.bin (raw 16 KiB)</span></a>
+                </div>
+
+                <div class="lbj-results" id="tncResults" hidden>
+                    <p class="tab-description" id="tncMeta" aria-live="polite"></p>
+
+                    <label class="app-catalog-search" for="tncFilter">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+                        <input id="tncFilter" type="search" autocomplete="off" spellcheck="false"
+                               data-i18n-placeholder="tncFilterPlaceholder" placeholder="Filter by train or loco number…"/>
+                    </label>
+
+                    <div class="slots-table-wrap lbj-table-wrap">
+                        <table class="slots-table lbj-table" id="tncTable">
+                            <thead>
+                                <tr>
+                                    <th data-i18n="tncColSeq">序号</th>
+                                    <th data-i18n="tncColTime">时间</th>
+                                    <th data-i18n="tncColUptime">开机秒</th>
+                                    <th data-i18n="tncColTrain">车次</th>
+                                    <th data-i18n="tncColSpeed">速度</th>
+                                    <th data-i18n="tncColKm">公里标</th>
+                                    <th data-i18n="tncColModel">车型</th>
+                                    <th data-i18n="tncColLoco">机车号</th>
+                                    <th data-i18n="tncColCars">辆数</th>
+                                    <th data-i18n="tncColWeight">重量</th>
+                                    <th data-i18n="tncColLength">换长</th>
+                                    <th data-i18n="tncColStation">站号</th>
+                                    <th data-i18n="tncColStationExt">站序</th>
+                                    <th data-i18n="tncColSection">区段号</th>
+                                    <th data-i18n="tncColRoute">实际线路</th>
+                                    <th data-i18n="tncColDriver">司机号</th>
+                                    <th data-i18n="tncColDriverExt">副司机号</th>
+                                    <th data-i18n="tncColSignal">信号机</th>
+                                    <th data-i18n="tncColSignalType">信号类型</th>
+                                    <th data-i18n="tncColRssi">信号强度</th>
+                                </tr>
+                            </thead>
+                            <tbody id="tncRows"></tbody>
+                        </table>
+                    </div>
+                    <p class="tab-description" id="tncEmpty" hidden data-i18n="tncEmpty">No records yet.</p>
+                </div>
             </div>
 
-            <!-- ─────────── K5/K6 V1 LBJ/TDCS decode ─────────── -->
+            <!-- ─────────── K5/K6 V1 LBJ/TNC decode ─────────── -->
             <div class="tool-view" id="k5tdcs-content" role="region" hidden>
                 <p class="k5-warning" data-i18n="k5Warning">只适用于V1版本的UV-K5/K6 设备</p>
 
@@ -386,7 +438,7 @@
                     <h2 data-i18n="k5UsageTitle">使用说明</h2>
                     <ol class="guide-steps">
                         <li data-i18n="k5Usage1">频率设置好。</li>
-                        <li data-i18n="k5Usage2">模式（Mode）改为 TDC（TDCS解码）或LBJ（LBJ解码）。</li>
+                        <li data-i18n="k5Usage2">模式（Mode）改为 TNC（TNC解码）或LBJ（LBJ解码）。</li>
                         <li data-i18n="k5Usage3">等待信号解码后会弹窗，上下翻页历史，6/9 翻页，EXIT 退出弹窗。</li>
                         <li data-i18n="k5Usage4">技巧：弱信号下单守、SQL 设置为零或者监听。</li>
                         <li data-i18n="k5Usage5">按 F + 7 打开历史。</li>
@@ -418,7 +470,7 @@
 
                 <section class="section firmware-catalog" id="k5FirmwareCatalogSection" aria-labelledby="k5FirmwareCatalogLabel" hidden>
                     <div class="firmware-catalog-toolbar">
-                        <label id="k5FirmwareCatalogLabel" for="k5FirmwareCatalogSelect" data-i18n="k5FirmwareLabel">K5/K6 V1 LBJ/TDCS 固件</label>
+                        <label id="k5FirmwareCatalogLabel" for="k5FirmwareCatalogSelect" data-i18n="k5FirmwareLabel">K5/K6 V1 LBJ/TNC 固件</label>
                         <button type="button" class="btn compact-toolbar-action" id="k5FirmwareReloadBtn"
                                 data-i18n="catalogReload">刷新列表</button>
                     </div>
@@ -451,7 +503,7 @@
                 <article class="guide">
                     <header class="guide-head">
                         <h1>使用说明</h1>
-                        <p class="tab-description">LBJ / TDCS 固件与 APP 的基本用法。频率等参数见对应页面，这里只写操作和菜单。</p>
+                        <p class="tab-description">LBJ / TNC 固件与 APP 的基本用法。频率等参数见对应页面，这里只写操作和菜单。</p>
                     </header>
 
                     <section class="guide-section" aria-labelledby="guide-before">
@@ -477,22 +529,22 @@
                             <li>打开静噪或监听，等待解码窗口弹出。窗口里 <kbd>UP</kbd>/<kbd>DOWN</kbd> 翻历史，<kbd>MENU</kbd> 切换实时 / 日志 / 详情，<kbd>EXIT</kbd> 关闭。</li>
                         </ol>
 
-                        <h4>2.1.2 TDCS</h4>
+                        <h4>2.1.2 TNC</h4>
                         <ol class="guide-steps">
-                            <li>频率模式输入 TDCS 频率。</li>
-                            <li>菜单 → 信道 → 模式（<code>Mode</code>）→ <code>TDC</code>。</li>
-                            <li>等待解码窗口弹出。<kbd>UP</kbd>/<kbd>DOWN</kbd> 翻历史，<kbd>6</kbd>/<kbd>9</kbd> 翻页，<kbd>EXIT</kbd> 关闭。TDCS 和 KLW 各自保留 8 条历史，翻页不会串到另一种报文；KLW 第 2 页显示收到的原始信息字节，命令码不在表里时显示 <code>?</code>。</li>
-                            <li><strong>表7 回执（font 版）。</strong>TDCS 信道上还会收到表7 回执：自动确认、手动签收、调车请求。窗口第一行是车次和到签收地点的距离，<kbd>3</kbd> 切换位置槽 A/B/C/D，<kbd>*</kbd> 显示签收地点的二维码；菜单 → TDC → <code>ACKMSG</code> 可手动打开。cn 版没有这个窗口。</li>
+                            <li>频率模式输入 TNC 频率。</li>
+                            <li>菜单 → 信道 → 模式（<code>Mode</code>）→ <code>TNC</code>。</li>
+                            <li>等待解码窗口弹出。<kbd>UP</kbd>/<kbd>DOWN</kbd> 翻历史，<kbd>6</kbd>/<kbd>9</kbd> 翻页，<kbd>EXIT</kbd> 关闭。TNC 和 KLW 各自保留 8 条历史，翻页不会串到另一种报文；KLW 第 2 页显示收到的原始信息字节，命令码不在表里时显示 <code>?</code>。</li>
+                            <li><strong>表7 回执（font 版）。</strong>TNC 信道上还会收到表7 回执：自动确认、手动签收、调车请求。窗口第一行是车次和到签收地点的距离，<kbd>3</kbd> 切换位置槽 A/B/C/D，<kbd>*</kbd> 显示签收地点的二维码；菜单 → TNC → <code>ACKMSG</code> 可手动打开。cn 版没有这个窗口。</li>
                         </ol>
 
                         <h4>2.1.3 小技巧</h4>
                         <ul class="guide-tips">
-                            <li><strong>快捷键。</strong>菜单 → 按键 → <code>F1Shrt</code> / <code>F1Long</code> / <code>F2Shrt</code> / <code>F2Long</code> / <code>M Long</code> 可以设为 <code>LBJMSG</code>、<code>TDCMSG</code>、<code>KLWMSG</code> 或 <code>MSGBOX</code>。<code>MSGBOX</code> 一个键在 LBJ → TDCS → KLW 三个窗口之间循环，没有记录的窗口自动跳过。</li>
-                            <li><strong>提醒。</strong><code>LBJALT</code> / <code>TDCALT</code> / <code>KLWALT</code> 选 <code>LED</code> 闪灯、<code>SOUND</code> 三组「嘀嘀嘀」、<code>S+LED</code> 两者都要；<code>MUTE</code> 打开后该信道接收不出声，解码和提醒照常，按住 MONI 或 SQL 0 仍然出声。</li>
+                            <li><strong>快捷键。</strong>菜单 → 按键 → <code>F1Shrt</code> / <code>F1Long</code> / <code>F2Shrt</code> / <code>F2Long</code> / <code>M Long</code> 可以设为 <code>LBJMSG</code>、<code>TNCMSG</code>、<code>KLWMSG</code> 或 <code>MSGBOX</code>。<code>MSGBOX</code> 一个键在 LBJ → TNC → KLW 三个窗口之间循环，没有记录的窗口自动跳过。</li>
+                            <li><strong>提醒。</strong><code>LBJALT</code> / <code>TNCALT</code> / <code>KLWALT</code> 选 <code>LED</code> 闪灯、<code>SOUND</code> 三组「嘀嘀嘀」、<code>S+LED</code> 两者都要；<code>MUTE</code> 打开后该信道接收不出声，解码和提醒照常，按住 MONI 或 SQL 0 仍然出声。</li>
                             <li><strong>二维码。</strong>LBJ 实时报文右上角 <code>km</code> 后面有 <code>*</code> 时，按 <kbd>*</kbd> 显示二维码，扫码查看列车位置。只有实时页保留坐标，存盘记录没有。</li>
                             <li><strong>弱信号。</strong>把 <code>SQL</code> 设为 <code>0</code>，或打开监听，让载波能打开静噪。</li>
                             <li><strong>解码增益。</strong>能听见弱信号但是不能解码，加大 <code>DEDGAN</code>；能听见强信号但是不能解码，降低 <code>DEDGAN</code>。</li>
-                            <li><strong>双守 / 多守。</strong>把 A/B 两个信道分别设为联控（普通 FM）、LBJ、TDC 中的两个，<code>RxMode</code> 选 <code>MAIN TX DUAL RX</code>。要同时守 3/4 个信道，选 <code>FULL WATCH</code>，并在 <b>电台 → MON3 / MON4</b> 里各选一个存储信道；S 表行最左边会显示 <code>3</code>/<code>4</code> 徽标，正在接收的那个闪烁。</li>
+                            <li><strong>双守 / 多守。</strong>把 A/B 两个信道分别设为联控（普通 FM）、LBJ、TNC 中的两个，<code>RxMode</code> 选 <code>MAIN TX DUAL RX</code>。要同时守 3/4 个信道，选 <code>FULL WATCH</code>，并在 <b>电台 → MON3 / MON4</b> 里各选一个存储信道；S 表行最左边会显示 <code>3</code>/<code>4</code> 徽标，正在接收的那个闪烁。</li>
                             <li><strong>存信道。</strong>最好把设置好的频率和模式存储为信道，方便快速切换。</li>
                         </ul>
 
@@ -523,23 +575,23 @@
                             </table>
                         </div>
 
-                        <h4>2.2.2 TDCS 菜单</h4>
-                        <p class="tab-description">菜单里显示为 <code>TDC</code>。</p>
+                        <h4>2.2.2 TNC 菜单</h4>
+                        <p class="tab-description">菜单里显示为 <code>TNC</code>。</p>
                         <div class="guide-table-wrap">
                             <table class="guide-table">
                                 <thead><tr><th>二级菜单</th><th>含义</th></tr></thead>
                                 <tbody>
-                                    <tr><td><code>TDCMSG</code></td><td>打开 TDCS 解码窗口。</td></tr>
-                                    <tr><td><code>TDCPOP</code></td><td>窗口自动关闭：<code>ON</code> / <code>3s</code> / <code>5s</code> / <code>10s</code> / <code>60s</code>。</td></tr>
-                                    <tr><td><code>TDCALT</code></td><td>解码成功怎么提醒：<code>OFF</code> / <code>LED</code> / <code>SOUND</code> / <code>S+LED</code>，默认 <code>LED</code>。</td></tr>
-                                    <tr><td><code>TDCMUT</code></td><td><code>OFF</code> / <code>ON</code>：<code>ON</code> 时该信道接收不出声，解码和提醒照常；按住 MONI 或 SQL 0 仍然出声。</td></tr>
+                                    <tr><td><code>TNCMSG</code></td><td>打开 TNC 解码窗口。</td></tr>
+                                    <tr><td><code>TNCPOP</code></td><td>窗口自动关闭：<code>ON</code> / <code>3s</code> / <code>5s</code> / <code>10s</code> / <code>60s</code>。</td></tr>
+                                    <tr><td><code>TNCALT</code></td><td>解码成功怎么提醒：<code>OFF</code> / <code>LED</code> / <code>SOUND</code> / <code>S+LED</code>，默认 <code>LED</code>。</td></tr>
+                                    <tr><td><code>TNCMUT</code></td><td><code>OFF</code> / <code>ON</code>：<code>ON</code> 时该信道接收不出声，解码和提醒照常；按住 MONI 或 SQL 0 仍然出声。</td></tr>
                                     <tr><td><code>ACKMSG</code></td><td>打开表7 回执窗口（font 版）。</td></tr>
                                 </tbody>
                             </table>
                         </div>
 
                         <h4>2.2.3 KLW 菜单</h4>
-                        <p class="tab-description">菜单里显示为 <code>KLW</code>，和 TDC 分开。</p>
+                        <p class="tab-description">菜单里显示为 <code>KLW</code>，和 TNC 分开。</p>
                         <div class="guide-table-wrap">
                             <table class="guide-table">
                                 <thead><tr><th>二级菜单</th><th>含义</th></tr></thead>
@@ -561,7 +613,7 @@
                                 <table class="guide-table">
                                     <thead><tr><th>二级菜单</th><th>含义</th></tr></thead>
                                     <tbody>
-                                        <tr><td>模式 <code>Mode</code></td><td>选择调制方式：FM、AM、USB、LBJ、TDC、KLW 等。</td></tr>
+                                        <tr><td>模式 <code>Mode</code></td><td>选择调制方式：FM、AM、USB、LBJ、TNC、KLW 等。</td></tr>
                                         <tr><td>步进 <code>Step</code></td><td>频率步进。</td></tr>
                                         <tr><td>功率 <code>Power</code></td><td>当前信道发射功率（<code>USER</code>、<code>LOW 1</code>–<code>LOW 5</code>、<code>MID</code>、<code>HIGH</code>）。</td></tr>
                                         <tr><td><code>RxDCS</code></td><td>接收 DCS 数字亚音。</td></tr>
@@ -612,7 +664,7 @@
                                         <tr><td><code>F1Long</code></td><td>侧键 1 长按动作。</td></tr>
                                         <tr><td><code>F2Shrt</code></td><td>侧键 2 短按动作。</td></tr>
                                         <tr><td><code>F2Long</code></td><td>侧键 2 长按动作。</td></tr>
-                                        <tr><td><code>M Long</code></td><td>长按 <kbd>M</kbd> 的动作。可设为 <code>LBJMSG</code>、<code>TDCMSG</code>、<code>KLWMSG</code>、<code>MSGBOX</code>；MSGBOX 在 LBJ → TDCS → KLW 之间循环，没有记录的自动跳过。</td></tr>
+                                        <tr><td><code>M Long</code></td><td>长按 <kbd>M</kbd> 的动作。可设为 <code>LBJMSG</code>、<code>TNCMSG</code>、<code>KLWMSG</code>、<code>MSGBOX</code>；MSGBOX 在 LBJ → TNC → KLW 之间循环，没有记录的自动跳过。</td></tr>
                                         <tr><td><code>KeyLck</code></td><td>自动键盘锁延时。</td></tr>
                                         <tr><td><code>SetPTT</code></td><td>PTT 模式：<code>CLASSIC</code> / <code>ONEPUSH</code>。</td></tr>
                                         <tr><td><code>SetLck</code></td><td>锁键范围：<code>KEYS</code> / <code>KEYS+PTT</code>。</td></tr>
@@ -682,7 +734,7 @@
                                         <tr><td><code>Mic</code></td><td>麦克风增益。</td></tr>
                                         <tr><td><code>MicBar</code></td><td>麦克风电平条。</td></tr>
                                         <tr><td><code>SetVol</code></td><td>接收音量。</td></tr>
-                                        <tr><td><code>DEDGAN</code></td><td>LBJ/TDCS/KLW 解码增益，不影响普通收信音量。<code>0</code> 为关闭，<code>1</code>–<code>123</code> 对应 −56.5…+4.5 dB。首次刷入或从低版本/其他固件升级时自动设为最高 <code>123</code>，之后保持用户设置。能听见弱信号但不能解码就加大；能听见强信号但不能解码就降低。</td></tr>
+                                        <tr><td><code>DEDGAN</code></td><td>LBJ/TNC/KLW 解码增益，不影响普通收信音量。<code>0</code> 为关闭，<code>1</code>–<code>123</code> 对应 −56.5…+4.5 dB。首次刷入或从低版本/其他固件升级时自动设为最高 <code>123</code>，之后保持用户设置。能听见弱信号但不能解码就加大；能听见强信号但不能解码就降低。</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -1076,7 +1128,7 @@
                     <div>
                         <span class="app-manager-eyebrow" data-i18n="appManagerEyebrow">APP MANAGER</span>
                         <p class="tab-description" data-i18n="appsDescription">Install only the tools you need. Apps are launched from the radio's F + 7 menu.</p>
-                        <p class="tab-description"><strong>LBJ RX 8.0.0 / TDCS RX 8.0.0</strong> 是给原版 <strong>F4HWN 8.0.0</strong> 固件（UV-K1、UV-K5/K6 V3、UV-K10）的分页应用，字形和中文标签内置在应用里，不需要刷中文字库；需要支持分页应用（header v2 / API 5）的固件，5.6 及更早固件的电台请继续用 <code>LBJRX-cn</code> / <code>TDCSRX-cn</code> 5.x 版。</p>
+                        <p class="tab-description"><strong>LBJ RX 8.0.0 / TNC RX 8.0.0</strong> 是给原版 <strong>F4HWN 8.0.0</strong> 固件（UV-K1、UV-K5/K6 V3、UV-K10）的分页应用，字形和中文标签内置在应用里，不需要刷中文字库；需要支持分页应用（header v2 / API 5）的固件，5.6 及更早固件的电台请继续用 <code>LBJRX-cn</code> / <code>TDCSRX-cn</code> 5.x 版。</p>
                     </div>
                 </header>
 
@@ -1166,7 +1218,7 @@
                     <header class="app-manager-heading">
                         <span class="app-manager-eyebrow">APP MANAGER</span>
                         <h2>应用</h2>
-                        <p class="tab-description">K10 应用：Broadcast（FM/AM 广播）、GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）、LBJ RX 8.0.0（铁路 LBJ/POCSAG 接收）与 TDCS RX 8.0.0（铁路 TDCS 接收）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池；LBJ RX 是分页应用，占 2 个代码页。</p>
+                        <p class="tab-description">K10 应用：Broadcast（FM/AM 广播）、GPSInfo（UV-K10 Pro GNSS 卫星/定位信息，需在电台菜单开启 GPS）、LBJ RX 8.0.0（铁路 LBJ/POCSAG 接收）与 TNC RX 8.0.0（铁路 TNC 接收）。安装按上游 F4HWN 8.0.0 的应用池协议：槽位页 <code>0x2EC000 + n×4 KiB</code>（192 个槽），代码页来自 384 页的池；LBJ RX 是分页应用，占 2 个代码页。</p>
                     </header>
                     <div class="slots-actions">
                         <button type="button" class="btn primary" id="k10appsReadBtn">读取已安装应用</button>
@@ -1253,7 +1305,7 @@
                 <header class="companion-head">
                     <span class="companion-eyebrow">伴侣 APP</span>
                     <h2 class="companion-title">LBJ固件伴侣</h2>
-                    <p class="companion-lead">手机连接电台，查看 LBJ / TDCS 解码、列车与线路信息。</p>
+                    <p class="companion-lead">手机连接电台，查看 LBJ / TNC 解码、列车与线路信息。</p>
                     <ul class="companion-models">
                         <li><span class="companion-model">UV-K5/6 V1</span><span class="companion-ok">可用</span></li>
                         <li><span class="companion-model">UV-K1</span><span class="companion-ok">可用</span></li>
@@ -1450,7 +1502,7 @@
                                         <span>2026-12-21</span>
                                     </div>
                                     <ul class="companion-release-list">
-                                        <li>成就页去掉用户名；恢复成就导入/导出，新增 LBJ/TDCS 卡片记录导入/导出（只合并不覆盖）。</li>
+                                        <li>成就页去掉用户名；恢复成就导入/导出，新增 LBJ/TNC 卡片记录导入/导出（只合并不覆盖）。</li>
                                         <li>成就线路容错匹配；图鉴外线路单独归入「未匹配线路」；加载时刻表显示进度。</li>
                                     </ul>
                                 </div>
@@ -1512,7 +1564,7 @@
                                     </div>
                                     <ul class="companion-release-list">
                                         <li>首个离线网页版：解压后双击 <code>index.html</code> 即用，车次与线路资料全部打包在本地。</li>
-                                        <li>USB 连接电台，接收并解码 LBJ / TDCS 页面；含接收日志、原始报文、地图与详情面板。</li>
+                                        <li>USB 连接电台，接收并解码 LBJ / TNC 页面；含接收日志、原始报文、地图与详情面板。</li>
                                     </ul>
                                 </div>
                             </div>
@@ -1573,19 +1625,20 @@
 <script src="js/studio-preferences.js"></script>
 <script src="js/studio-i18n.js"></script>
 <script src="js/studio-serial.js"></script>
-<script src="js/lbj-log.js?v=0.34"></script>
+<script src="js/lbj-log.js?v=0.35"></script>
+<script src="js/tnc-log.js?v=0.35"></script>
 <script src="js/radio-format.js?v=0.35"></script>
 <script src="js/font-image.js?v=0.36"></script>
 <script src="js/radio-tables.js?v=0.36"></script>
 <script src="js/channel-format.js"></script>
 <script src="js/catalog.js?v=0.33"></script>
 <script src="js/k5-firmware.js"></script>
-<script src="js/serial.js?v=0.32"></script>
+<script src="js/serial.js?v=0.33"></script>
 <script src="js/device-profiles.js?v=0.31"></script>
 <script src="js/ui.js?v=0.33"></script>
 <script src="js/calibration-fields.js?v=0.31"></script>
-<script src="js/app.js"></script>
-<script src="js/view-flash.js?v=0.35"></script>
+<script src="js/app.js?v=0.35"></script>
+<script src="js/view-flash.js?v=0.36"></script>
 <script src="js/view-font.js?v=0.36"></script>
 <script src="js/view-k5tdcs.js"></script>
 <script src="js/view-slots.js"></script>

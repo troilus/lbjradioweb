@@ -87,7 +87,7 @@ test('categorizeFirmware lists -font before -cn for the same edition', () => {
 test('parseFirmwareName still parses K5 TDCS but the V3 list hides it', () => {
   const parsed = catalog.parseFirmwareName('k5tdcs-v1.0.1.bin');
   assert.equal(parsed.base, 'k5tdcs');
-  assert.equal(parsed.label, 'K5 TDCS');
+  assert.equal(parsed.label, 'K5 TNC');
   assert.equal(parsed.version, '1.0.1');
 
   // V1-only images must never show up in the UV-K1 / K5 V3 firmware list.
@@ -121,7 +121,7 @@ test('categorizeK5Firmware lists the V1 LBJ/TDCS images together', () => {
   ]);
   assert.equal(entries.length, 2);
   assert.equal(entries[0].name, 'k5lbj-v1.0.4.bin');
-  assert.equal(entries[0].label, 'K5/K6 V1 LBJ/TDCS');
+  assert.equal(entries[0].label, 'K5/K6 V1 LBJ/TNC');
   assert.equal(entries[0].version, '1.0.4');
   assert.equal(entries[1].name, 'k5tdcs-v1.0.3.bin');
   assert.equal(entries[1].version, '1.0.3');
@@ -144,7 +144,7 @@ test('parseAppName labels the F4HWN 8.0.0 railway apps by their header name', ()
   assert.equal(lbj.version, '0.5.0');
   assert.equal(lbj.label, 'LBJ RX 8.0.0');
   const tdcs = catalog.parseAppName('TDCSRX-for-f4hwn-8.0.0.v0.4.0.app');
-  assert.equal(tdcs.label, 'TDCS RX 8.0.0');
+  assert.equal(tdcs.label, 'TNC RX 8.0.0');
   assert.equal(tdcs.version, '0.4.0');
   const groups = catalog.categorizeApps([
     { name: 'LBJRX-for-f4hwn-8.0.0.v0.5.0.app', size: 6758 }

@@ -1,6 +1,6 @@
 // LBJ train-log protocol and CSV helpers shared by the Web Serial UI and tests.
 // Pure module (no DOM): mirrors tools/lbj_log.py byte for byte so both exporters
-// produce the same CSV for the same 32 KiB flash image.
+// produce the same CSV for the same 16 KiB flash image.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
@@ -13,12 +13,12 @@
   // App/app/lbj_log.c (ENABLE_FEAT_F4HWN_LBJ).
   // ---------------------------------------------------------------------------
 
-  const LOG_BASE = 0x018000;        // first sector of the log zone
-  const LOG_SECTORS = 8;            // 8 × 4 KiB
+  const LOG_BASE = 0x018000;        // first sector of the LBJ log zone
+  const LOG_SECTORS = 4;            // 4 × 4 KiB (TNC log is 0x01C000..0x01FFFF)
   const SECTOR_SIZE = 0x1000;
-  const LOG_SIZE = LOG_SECTORS * SECTOR_SIZE;   // 32 KiB
+  const LOG_SIZE = LOG_SECTORS * SECTOR_SIZE;   // 16 KiB
   const REC_SIZE = 32;
-  const REC_COUNT = LOG_SIZE / REC_SIZE;        // 1024
+  const REC_COUNT = LOG_SIZE / REC_SIZE;        // 512
 
   const COMMIT = 0xA5;              // programmed last; only then is a record valid
 
@@ -250,7 +250,7 @@
     };
   }
 
-  // Whole 32 KiB zone -> { rows, slots, valid, unwritten, badCrc }.
+  // Whole 16 KiB zone -> { rows, slots, valid, unwritten, badCrc }.
   // rows are sorted by sequence, like tools/lbj_log.py.
   function parseLog(image) {
     if (!image) throw new Error('LBJ log image is empty');

@@ -95,7 +95,7 @@
     }
     // UV-K5 TDCS firmware: archive/k5tdcs-v<version>.bin
     if (first === "k5tdcs") {
-      return "K5 TDCS";
+      return "K5 TNC";
     }
     // UV-K5 TDCS+LBJ firmware: archive/k5lbj-v<version>.bin
     if (first === "k5lbj") {
@@ -106,7 +106,7 @@
     // header name, so findNewestFor() pairs it with the name the radio reports.
     const eightBase = text.match(/^(lbjrx|tdcsrx)-for-f4hwn-8\.0\.0$/i);
     if (eightBase) {
-      return (eightBase[1].toLowerCase() === "lbjrx" ? "LBJ RX" : "TDCS RX") + " 8.0.0";
+      return (eightBase[1].toLowerCase() === "lbjrx" ? "LBJ RX" : "TNC RX") + " 8.0.0";
     }
     // UV-K10 Pro RailRadio: archive/k10.railradio.v<version>.bin
     if (first === "k10" && tokens[1] && tokens[1].toLowerCase() === "railradio") {
@@ -258,7 +258,7 @@
           group: 'k5tdcs',
           // Both images belong to the same V1 railway build; the newer one
           // decodes TDCS and LBJ, the older one TDCS only.
-          label: 'K5/K6 V1 LBJ/TDCS',
+          label: 'K5/K6 V1 LBJ/TNC',
           version: lbj ? parseK5LbjVersion(name) : parseK5TdcsVersion(name),
           size: Number(file.size) || 0,
           path: ARCHIVE_PATH + '/' + name,
