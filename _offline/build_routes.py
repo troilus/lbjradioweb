@@ -6,10 +6,11 @@ Source data:
   https://cr.xanyi.eu.org/meta.js     (ROUTE_META)
 
 The generated archive/tables/rail-routes.bin is one logical table split over
-two flash regions by the web writer:
+three flash regions by the web writer:
 
   0x013000..0x015FFF  12 KiB  string pool, magic "LBJS"
   0x1DE000..0x1FFFFF 136 KiB  train records, magic "LBJR"
+  0x016000..0x017FFF   8 KiB  train-number aliases, magic "LBJA"
 
 LBJS (little endian, 32-byte header):
   0  magic[4] "LBJS"
@@ -45,7 +46,22 @@ LBJR (little endian, 32-byte header):
     number 14, origin 10, dest 10, km 13, dep 11 (2047 = no times),
     arr 13 (minutes since departure-day 00:00), depot 6 (63 = unknown).
 
-The packed data must fit the two flash regions; the script fails instead of
+LBJA (little endian, 32-byte header):
+  0  magic[4] "LBJA"
+  4  version u8 = 1
+  5  group_count u8
+  6  reserved u16
+  8  alias_count u16
+  10 reserved u16
+  12 group_off u32 = 32
+  16 total_len u32
+  group entry 12 B: prefix[2], count u16, data_off u32, delta_len u16,
+  reserved u16.  Each group's data block is delta_len bytes of LEB128 alias
+  number deltas (sorted ascending, previous starts at 0), followed by
+  ceil(count/2) bytes of 4-bit target-delta nibbles (low nibble first;
+  target = alias + (nibble - 8), same prefix).
+
+The packed data must fit the flash regions; the script fails instead of
 overflowing.  Usage:
     python _offline/build_routes.py
     python _offline/build_routes.py --routes routes.js --meta meta.js
@@ -65,8 +81,10 @@ OUT_FILE = OUT_DIR / "rail-routes.bin"
 
 STR_SIZE = 0x3000
 DATA_SIZE = 0x22000
+ALIAS_SIZE = 0x2000
 STR_BASE = 0x013000
 DATA_BASE = 0x1DE000
+ALIAS_BASE = 0x016000
 
 ROUTES_URL = "https://cr.xanyi.eu.org/routes.js"
 META_URL = "https://cr.xanyi.eu.org/meta.js"
@@ -269,6 +287,79 @@ def build_data(routes, meta):
     return bytes(out), total, train_count, len(group_table), station_names, depot_list
 
 
+def build_aliases(routes):
+    trains = routes.get("trains") or {}
+    aliases = routes.get("aliases") or {}
+    groups = {}
+    for key, base in aliases.items():
+        if key in trains or base not in trains:
+            continue
+        ma = KEY_RE.match(key)
+        mb = KEY_RE.match(base)
+        if not ma or not mb:
+            continue
+        prefix, number_s = ma.groups()
+        base_prefix, base_s = mb.groups()
+        if prefix != base_prefix:
+            raise SystemExit(f"cross-prefix alias unsupported: {key} -> {base}")
+        number = int(number_s, 10)
+        base_no = int(base_s, 10)
+        delta = base_no - number
+        if number > 0x3FFF or not -8 <= delta <= 7:
+            raise SystemExit(f"alias out of range: {key} -> {base}")
+        groups.setdefault(prefix, []).append((number, delta))
+
+    prefixes = sorted(groups)
+    if len(prefixes) > 255:
+        raise SystemExit(f"alias group count too large: {len(prefixes)}")
+    alias_count = sum(len(v) for v in groups.values())
+    if alias_count > 0xFFFF:
+        raise SystemExit(f"alias count too large: {alias_count}")
+
+    out = bytearray(b"\xff" * ALIAS_SIZE)
+    out[0:4] = b"LBJA"
+    out[4] = 1
+    out[5] = len(prefixes)
+    struct.pack_into("<H", out, 8, alias_count)
+    struct.pack_into("<I", out, 12, 32)
+    pos = 32 + len(prefixes) * 12
+    entries = []
+    for prefix in prefixes:
+        items = sorted(groups[prefix], key=lambda x: x[0])
+        deltas = bytearray()
+        nibbles = bytearray()
+        prev = 0
+        for i, (number, delta) in enumerate(items):
+            d = number - prev
+            prev = number
+            while d >= 0x80:
+                deltas.append((d & 0x7F) | 0x80)
+                d >>= 7
+            deltas.append(d)
+            code = delta + 8
+            if (i & 1) == 0:
+                nibbles.append(code)
+            else:
+                nibbles[-1] |= code << 4
+        data_off = pos
+        delta_len = len(deltas)
+        block = bytes(deltas) + bytes(nibbles)
+        if data_off + len(block) > ALIAS_SIZE:
+            raise SystemExit(f"LBJA aliases do not fit {ALIAS_SIZE} B")
+        out[data_off:data_off + len(block)] = block
+        pos += len(block)
+        entries.append((prefix.encode("ascii").ljust(2, b"\0"),
+                        len(items), data_off, delta_len))
+    if pos > ALIAS_SIZE:
+        raise SystemExit(f"LBJA aliases do not fit {ALIAS_SIZE} B: {pos} B")
+    struct.pack_into("<I", out, 16, pos)
+    gpos = 32
+    for pfx, count, data_off, delta_len in entries:
+        struct.pack_into("<2sHIHH", out, gpos, pfx, count, data_off, delta_len, 0)
+        gpos += 12
+    return bytes(out), pos, alias_count, len(prefixes)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--routes", help="local routes.js (default: fetch)")
@@ -280,15 +371,18 @@ def main():
     meta = parse_js_object(read_source(args.meta, META_URL))
     data, data_used, n_trains, n_groups, station_names, depot_list = build_data(routes, meta)
     strings, str_used = build_strings(station_names, depot_list)
-    image = strings + data
+    aliases, alias_used, n_aliases, n_alias_groups = build_aliases(routes)
+    image = strings + data + aliases
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(image)
     print(f"wrote {out_path}: {len(image)} B "
           f"(LBJS {str_used}/{STR_SIZE} B at 0x{STR_BASE:06X}, "
-          f"LBJR {data_used}/{DATA_SIZE} B at 0x{DATA_BASE:06X})")
+          f"LBJR {data_used}/{DATA_SIZE} B at 0x{DATA_BASE:06X}, "
+          f"LBJA {alias_used}/{ALIAS_SIZE} B at 0x{ALIAS_BASE:06X})")
     print(f"  {n_trains} trains, {n_groups} classes, "
-          f"{len(station_names)} stations, {len(depot_list)} depots")
+          f"{len(station_names)} stations, {len(depot_list)} depots, "
+          f"{n_aliases} aliases in {n_alias_groups} classes")
 
 
 if __name__ == "__main__":
