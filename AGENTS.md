@@ -380,7 +380,10 @@ K10 标签的「字库」（`data-route="k10assets"`，`js/view-k10assets.js`，
   从 `leaf2006/CR-Locomotive-Allocation` 的 `data/raw_result.json` 生成，magic
   LBJL，80 KiB，写入 `0x164000`，占原 pooled app 区前 20 页；pool 改为
   `0x178000..0x18DFFF`、页 118..139，`js/radio-format.js` 的
-  `APP_POOL_PAGE_FIRST` 已同步改为 118）。
+  `APP_POOL_PAGE_FIRST` 已同步改为 118）。数据源使用 fork
+  `troilus/CR-Locomotive-Allocation`（补了 FXD3-J/FXD1-J 下关站列表抓取），
+  `lbjradioweb` 的 `.github/workflows/update-loco-alloc.yml` 是手动触发的重建
+  并提交 `loco-alloc.bin` 的 Action。
 - 页面逐块写完后用 `0x0748` 读回逐字节校验；K10 固件没有 `0x073E` CRC 命令。
   `js/font-image.js` / `js/radio-tables.js` 分别暴露 `K10_FONTS` / `K10_TABLES`，
   默认 `FONTS` / `TABLES` 保持 K1 地址不变。
