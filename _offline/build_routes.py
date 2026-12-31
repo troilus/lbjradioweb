@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Build the external-flash LBJ timetable / route table.
+
+Source data:
+  https://cr.xanyi.eu.org/routes.js   (ROUTE_DATA)
+  https://cr.xanyi.eu.org/meta.js     (ROUTE_META)
+
+The generated archive/tables/rail-routes.bin is one logical table split over
+two flash regions by the web writer:
+
+  0x013000..0x015FFF  12 KiB  string pool, magic "LBJS"
+  0x1DE000..0x1FFFFF 136 KiB  train records, magic "LBJR"
+
+LBJS (little endian, 32-byte header):
+  0  magic[4] "LBJS"
+  4  version u8 = 1
+  5  reserved u8
+  6  station_count u16
+  8  depot_count u16
+  10 reserved u16
+  12 station_off u32 (offset of the u16 station offset array)
+  16 station_names u32 (offset of the station name pool)
+  20 depot_off u32
+  24 depot_names u32
+  28 total_len u32 (used bytes, including header)
+  station offsets: station_count+1 u16 values relative to station_names;
+  depot offsets: depot_count+1 u16 values relative to depot_names.
+  Names are GB2312 bytes, not NUL terminated.
+
+LBJR (little endian, 32-byte header):
+  0  magic[4] "LBJR"
+  4  version u8 = 1
+  5  prefix_count u8
+  6  reserved u16
+  8  train_count u16
+  10 reserved u16
+  12 rec_bits u16 = 77
+  14 reserved u16
+  16 prefix_off u32 = 32
+  20 records_off u32 = 32 + prefix_count * 8
+  24 total_len u32
+  28 reserved u32
+  prefix group 8 B: prefix[2], count u16, start_index u32
+  records: 77 bits little-endian, sorted by train number within each group:
+    number 14, origin 10, dest 10, km 13, dep 11 (2047 = no times),
+    arr 13 (minutes since departure-day 00:00), depot 6 (63 = unknown).
+
+The packed data must fit the two flash regions; the script fails instead of
+overflowing.  Usage:
+    python _offline/build_routes.py
+    python _offline/build_routes.py --routes routes.js --meta meta.js
+"""
+
+import argparse
+import json
+import re
+import struct
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parent
+OUT_DIR = REPO / "archive" / "tables"
+OUT_FILE = OUT_DIR / "rail-routes.bin"
+
+STR_SIZE = 0x3000
+DATA_SIZE = 0x22000
+STR_BASE = 0x013000
+DATA_BASE = 0x1DE000
+
+ROUTES_URL = "https://cr.xanyi.eu.org/routes.js"
+META_URL = "https://cr.xanyi.eu.org/meta.js"
+
+KEY_RE = re.compile(r"^([A-Z]{1,2})(\d+)$")
+
+
+def read_source(path, url):
+    if path:
+        return Path(path).read_text(encoding="utf-8")
+    req = urllib.request.Request(url, headers={"User-Agent": "lbjradioweb-build/1"})
+    with urllib.request.urlopen(req, timeout=180) as response:
+        return response.read().decode("utf-8")
+
+
+def parse_js_object(text):
+    start = text.find("{")
+    if start < 0:
+        raise SystemExit("no JavaScript object found")
+    body = text[start:].strip()
+    if body.endswith(";"):
+        body = body[:-1].strip()
+    return json.loads(body)
+
+
+def gb2312(text, what):
+    try:
+        return text.encode("gb2312")
+    except UnicodeEncodeError as exc:
+        raise SystemExit(f"{what} is not GB2312: {text!r} ({exc})")
+
+
+def build_strings(station_names, depot_names):
+    station_offsets = []
+    station_pool = bytearray()
+    for name in station_names:
+        station_offsets.append(len(station_pool))
+        station_pool.extend(gb2312(name, "station name"))
+    station_offsets.append(len(station_pool))
+    if station_pool and len(station_pool) > 0xFFFF:
+        raise SystemExit("station name pool exceeds 16-bit offsets")
+
+    depot_offsets = []
+    depot_pool = bytearray()
+    for name in depot_names:
+        depot_offsets.append(len(depot_pool))
+        depot_pool.extend(gb2312(name, "depot name"))
+    depot_offsets.append(len(depot_pool))
+    if depot_pool and len(depot_pool) > 0xFFFF:
+        raise SystemExit("depot name pool exceeds 16-bit offsets")
+
+    station_off = 32
+    station_names_off = station_off + 2 * len(station_offsets)
+    depot_off = station_names_off + len(station_pool)
+    depot_names_off = depot_off + 2 * len(depot_offsets)
+    total = depot_names_off + len(depot_pool)
+    if total > STR_SIZE:
+        raise SystemExit(f"LBJS strings do not fit {STR_SIZE} B: {total} B")
+
+    out = bytearray(b"\xff" * STR_SIZE)
+    struct.pack_into("<4sBBHHHIIIII", out, 0,
+                     b"LBJS", 1, 0,
+                     len(station_names), len(depot_names), 0,
+                     station_off, station_names_off,
+                     depot_off, depot_names_off, total)
+    pos = station_off
+    for off in station_offsets:
+        struct.pack_into("<H", out, pos, off)
+        pos += 2
+    out[station_names_off:station_names_off + len(station_pool)] = station_pool
+    pos = depot_off
+    for off in depot_offsets:
+        struct.pack_into("<H", out, pos, off)
+        pos += 2
+    out[depot_names_off:depot_names_off + len(depot_pool)] = depot_pool
+    return bytes(out), total
+
+
+def build_data(routes, meta):
+    trains = routes.get("trains") or {}
+    times = routes.get("times") or {}
+    stations = routes.get("stations") or []
+    meta_trains = (meta.get("trains") or {}) if meta else {}
+
+    entries = []
+    station_ids = set()
+    depot_names = set()
+    for key in trains:
+        match = KEY_RE.match(key)
+        if not match:
+            continue
+        prefix, number_s = match.groups()
+        number = int(number_s, 10)
+        if number > 0x3FFF:
+            raise SystemExit(f"train number does not fit 14 bits: {key}")
+        st = trains[key][0] if trains[key] else None
+        if not st:
+            continue
+        origin_idx = int(st[0][0])
+        dest_idx = int(st[-1][0])
+        station_ids.add(origin_idx)
+        station_ids.add(dest_idx)
+        mt = meta_trains.get(key)
+        depot = mt[3] if isinstance(mt, list) and len(mt) > 3 and mt[3] else ""
+        if depot:
+            depot_names.add(depot)
+        entries.append((key, prefix, number, origin_idx, dest_idx, st, depot))
+
+    station_index = sorted(station_ids)
+    station_names = [str(stations[i]) for i in station_index]
+    if len(station_names) > 1024:
+        raise SystemExit(f"station count does not fit 10 bits: {len(station_names)}")
+    station_id = {idx: n for n, idx in enumerate(station_index)}
+    if len(depot_names) > 63:
+        raise SystemExit(f"depot count does not fit 6 bits: {len(depot_names)}")
+    depot_list = sorted(depot_names)
+    depot_id = {name: i for i, name in enumerate(depot_list)}
+
+    groups = {}
+    for key, prefix, number, origin_idx, dest_idx, st, depot in entries:
+        origin = station_id[origin_idx]
+        dest = station_id[dest_idx]
+        km = st[-1][2]
+        km = int(km) if km is not None else 0
+        if km < 0 or km > 0x1FFF:
+            raise SystemExit(f"km does not fit 13 bits: {key} -> {km}")
+        t = times.get(key) or []
+        stops = t[0] if t else []
+        dep = 2047
+        arr = 0
+        if stops:
+            first = stops[0]
+            last = stops[-1]
+            if len(first) >= 3 and first[2] is not None and len(last) >= 2 and last[1] is not None:
+                dep = int(first[2])
+                arr = int(last[1])
+                if dep < 0 or dep > 1439:
+                    raise SystemExit(f"departure minute out of range: {key} -> {dep}")
+                if arr < 0 or arr > 0x1FFF:
+                    raise SystemExit(f"arrival minute does not fit 13 bits: {key} -> {arr}")
+        did = depot_id[depot] if depot else 63
+        groups.setdefault(prefix, []).append(
+            (number, origin, dest, km, dep, arr, did))
+
+    records = bytearray()
+    bitpos = 0
+
+    def put_bits(value, width):
+        nonlocal bitpos
+        for i in range(width):
+            if (bitpos & 7) == 0:
+                records.append(0)
+            if (value >> i) & 1:
+                records[-1] |= 1 << (bitpos & 7)
+            bitpos += 1
+
+    prefixes = sorted(groups)
+    if len(prefixes) > 64:
+        raise SystemExit(f"prefix count too large: {len(prefixes)}")
+    group_table = []
+    train_count = 0
+    for prefix in prefixes:
+        items = sorted(groups[prefix], key=lambda x: x[0])
+        start = train_count
+        for number, origin, dest, km, dep, arr, did in items:
+            put_bits(number, 14)
+            put_bits(origin, 10)
+            put_bits(dest, 10)
+            put_bits(km, 13)
+            put_bits(dep, 11)
+            put_bits(arr, 13)
+            put_bits(did, 6)
+            train_count += 1
+        pb = prefix.encode("ascii")
+        if len(pb) > 2:
+            raise SystemExit(f"prefix too long: {prefix}")
+        group_table.append((pb.ljust(2, b"\0"), len(items), start))
+    if train_count > 0xFFFF:
+        raise SystemExit(f"train count does not fit 16 bits: {train_count}")
+    if train_count == 0:
+        raise SystemExit("route table has no trains")
+
+    prefix_off = 32
+    records_off = prefix_off + len(group_table) * 8
+    total = records_off + len(records)
+    if total > DATA_SIZE:
+        raise SystemExit(
+            f"LBJR records do not fit {DATA_SIZE} B: {total} B "
+            f"({train_count} trains, {len(records)} record bytes)")
+    out = bytearray(b"\xff" * DATA_SIZE)
+    struct.pack_into("<4sBBHHHHHIIII", out, 0,
+                     b"LBJR", 1, len(group_table), 0,
+                     train_count, 0, 77, 0,
+                     prefix_off, records_off, total, 0)
+    pos = prefix_off
+    for pfx, count, start in group_table:
+        struct.pack_into("<2sHI", out, pos, pfx, count, start)
+        pos += 8
+    out[records_off:records_off + len(records)] = records
+    return bytes(out), total, train_count, len(group_table), station_names, depot_list
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--routes", help="local routes.js (default: fetch)")
+    parser.add_argument("--meta", help="local meta.js (default: fetch)")
+    parser.add_argument("--out", default=str(OUT_FILE))
+    args = parser.parse_args()
+
+    routes = parse_js_object(read_source(args.routes, ROUTES_URL))
+    meta = parse_js_object(read_source(args.meta, META_URL))
+    data, data_used, n_trains, n_groups, station_names, depot_list = build_data(routes, meta)
+    strings, str_used = build_strings(station_names, depot_list)
+    image = strings + data
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_bytes(image)
+    print(f"wrote {out_path}: {len(image)} B "
+          f"(LBJS {str_used}/{STR_SIZE} B at 0x{STR_BASE:06X}, "
+          f"LBJR {data_used}/{DATA_SIZE} B at 0x{DATA_BASE:06X})")
+    print(f"  {n_trains} trains, {n_groups} classes, "
+          f"{len(station_names)} stations, {len(depot_list)} depots")
+
+
+if __name__ == "__main__":
+    main()

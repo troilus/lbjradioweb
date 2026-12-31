@@ -878,8 +878,8 @@
                 </section>
 
                 <section class="section">
-                    <h2>车次类别 / 车型表</h2>
-                    <p class="tab-description">写入外置 flash 的两张数据表：车次类别表 0x162000（4,096 字节）、车型对照表 0x163000（4,096 字节）。只写这两张表时不会重写字库，也不会改动信道、设置或校准数据。</p>
+                    <h2>车次类别 / 车型表 / 线路时刻表</h2>
+                    <p class="tab-description">写入外置 flash 的数据表：车次类别表 0x162000（4,096 字节）、车型对照表 0x163000（4,096 字节）、线路时刻表 0x013000（12,288 字节）与 0x1DE000（139,264 字节，占用 Sonic 4K 预留区）。只写这些表时不会重写字库，也不会改动信道、设置或校准数据。</p>
                     <div class="output-actions firmware-actions">
                         <button id="tableLoadBtn" class="btn">从归档加载数据表</button>
                     </div>
@@ -913,6 +913,12 @@
                                     <td><code>0x163000</code></td>
                                     <td>4,096</td>
                                     <td id="locoModelsStatus" aria-live="polite"></td>
+                                </tr>
+                                <tr>
+                                    <td>线路时刻表</td>
+                                    <td><code>0x013000</code> + <code>0x1DE000</code></td>
+                                    <td>151,552</td>
+                                    <td id="railRoutesStatus" aria-live="polite"></td>
                                 </tr>
                             </tbody>
                         </table>
@@ -1496,8 +1502,8 @@
 <script src="js/studio-serial.js"></script>
 <script src="js/lbj-log.js?v=0.34"></script>
 <script src="js/radio-format.js"></script>
-<script src="js/font-image.js?v=0.31"></script>
-<script src="js/radio-tables.js?v=0.31"></script>
+<script src="js/font-image.js?v=0.32"></script>
+<script src="js/radio-tables.js?v=0.32"></script>
 <script src="js/channel-format.js"></script>
 <script src="js/catalog.js?v=0.33"></script>
 <script src="js/k5-firmware.js"></script>
@@ -1507,7 +1513,7 @@
 <script src="js/calibration-fields.js?v=0.31"></script>
 <script src="js/app.js"></script>
 <script src="js/view-flash.js?v=0.35"></script>
-<script src="js/view-font.js"></script>
+<script src="js/view-font.js?v=0.32"></script>
 <script src="js/view-k5tdcs.js"></script>
 <script src="js/view-slots.js"></script>
 <script src="js/view-apps.js?v=0.33"></script>

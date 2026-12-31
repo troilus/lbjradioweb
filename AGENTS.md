@@ -371,6 +371,10 @@ K10 标签的「字库」（`data-route="k10assets"`，`js/view-k10assets.js`，
 - 目标：16×16 `0x160000`（偏移 `0x00000`）、8×8 `0x1A0000`（`0x40000`）、
   车次类别表 `0x1B0000`（`0x50000`）、车型对照表 `0x1B1000`（`0x51000`）。
   表文件仍用 `archive/tables/*.bin`（`_offline/build_tables.py` 生成，magic LBJT/LBJM）。
+  K1 另有线路时刻表 `archive/tables/rail-routes.bin`（`_offline/build_routes.py`
+  从 cr.xanyi.eu.org 生成，magic LBJS+LBJR，分段写入 `0x013000` 12 KiB 与
+  `0x1DE000` 136 KiB，后者占用 Sonic 4K 预留区）；`js/radio-tables.js` 用
+  `segments` 描述，K10 的 `K10_TABLES` 仍只有前两张表。
 - 页面逐块写完后用 `0x0748` 读回逐字节校验；K10 固件没有 `0x073E` CRC 命令。
   `js/font-image.js` / `js/radio-tables.js` 分别暴露 `K10_FONTS` / `K10_TABLES`，
   默认 `FONTS` / `TABLES` 保持 K1 地址不变。

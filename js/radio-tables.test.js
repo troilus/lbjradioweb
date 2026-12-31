@@ -16,6 +16,20 @@ function table(magic, count = 1) {
   return bytes;
 }
 
+function routeImage() {
+  const bytes = new Uint8Array(0x25000);
+  bytes.fill(0xff);
+  const view = new DataView(bytes.buffer);
+  bytes.set(Buffer.from('LBJS', 'ascii'), 0);
+  bytes[4] = 1;
+  view.setUint32(28, 7206, true);
+  bytes.set(Buffer.from('LBJR', 'ascii'), 0x3000);
+  bytes[0x3004] = 1;
+  view.setUint16(0x3000 + 8, 14189, true);
+  view.setUint32(0x3000 + 24, 136682, true);
+  return bytes;
+}
+
 test('K1/K5 V3 tables keep 0x162000 / 0x163000', () => {
   assert.equal(T.TABLES[0].base, 0x162000);
   assert.equal(T.TABLES[1].base, 0x163000);
@@ -26,10 +40,41 @@ test('K1/K5 V3 tables keep 0x162000 / 0x163000', () => {
 test('K10 RailRadio tables target 0x1B0000 / 0x1B1000 with the same format', () => {
   assert.equal(T.K10_TABLES[0].base, 0x1B0000);
   assert.equal(T.K10_TABLES[1].base, 0x1B1000);
+  assert.equal(T.K10_TABLES.length, 2);
   const train = T.normalizeTable(table('LBJT'), T.K10_TABLES);
   const model = T.normalizeTable(table('LBJM'), T.K10_TABLES);
   assert.equal(train.table, T.K10_TABLES[0]);
   assert.equal(model.table, T.K10_TABLES[1]);
   assert.equal(train.count, 1);
   assert.equal(model.total, 32);
+});
+
+test('K1/K5 V3 route table is split over 0x013000 and 0x1DE000', () => {
+  const route = T.TABLES.find(t => t.key === 'railRoutes');
+  assert.ok(route);
+  assert.equal(route.segments[0].base, 0x013000);
+  assert.equal(route.segments[0].size, 0x3000);
+  assert.equal(route.segments[1].base, 0x1DE000);
+  assert.equal(route.segments[1].size, 0x22000);
+  const parsed = T.normalizeTable(routeImage());
+  assert.equal(parsed.table, route);
+  assert.equal(parsed.count, 14189);
+  assert.equal(parsed.total, 7206 + 136682);
+});
+
+test('route table rejects bad segment headers and sizes', () => {
+  const badMagic = routeImage();
+  badMagic.set(Buffer.from('XXXX', 'ascii'), 0x3000);
+  assert.throws(() => T.normalizeTable(badMagic), e => e.code === 'TABLE_MAGIC');
+
+  const badVersion = routeImage();
+  badVersion[0x3004] = 2;
+  assert.throws(() => T.normalizeTable(badVersion), e => e.code === 'TABLE_VERSION');
+
+  const badLength = routeImage();
+  new DataView(badLength.buffer).setUint32(0x3000 + 24, 0x22001, true);
+  assert.throws(() => T.normalizeTable(badLength), e => e.code === 'TABLE_LENGTH');
+
+  const badSize = routeImage().subarray(0, 0x24000);
+  assert.throws(() => T.normalizeTable(badSize), e => e.code === 'TABLE_SIZE');
 });

@@ -36,7 +36,8 @@
         font16: document.getElementById("font16Status"),
         font8: document.getElementById("font8Status"),
         trainTypes: document.getElementById("trainTypesStatus"),
-        locoModels: document.getElementById("locoModelsStatus")
+        locoModels: document.getElementById("locoModelsStatus"),
+        railRoutes: document.getElementById("railRoutesStatus")
     };
 
     const loaded = new Map();    // font key -> { font, bytes, source }
@@ -366,7 +367,7 @@
         const labels = Array.from(loadedTables.values()).map(entry => entry.table.label).join(" + ");
         if (!(await ui.confirm({
             title: "写入数据表",
-            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这两张数据表，不会改字库、信道、设置或校准数据。继续？`,
+            body: `将把 ${labels} 写入电台外置 flash 的固定扇区，只覆盖这些数据表，不会改字库、信道、设置或校准数据。线路时刻表会占用 0x1DE000 起的 Sonic 4K 预留区。继续？`,
             confirmLabel: "写入数据表",
             danger: true
         }))) return;
@@ -397,44 +398,60 @@
             }
             const timestamp = device.timestamp;
 
-            for (const entry of entries) {
-                const { table, bytes } = entry;
-                const sectors = images.sectorCount(bytes.length);
-                ui.log(`擦除${table.label}（${sectors} 个扇区）…`, "info");
+            async function writeSegment(base, data, label) {
+                const sectors = images.sectorCount(data.length);
+                ui.log(`擦除${label}（${sectors} 个扇区）…`, "info");
                 for (let i = 0; i < sectors; i++) {
-                    await serial.eraseExternalFlashSector(table.base + i * images.SECTOR_SIZE, timestamp);
+                    await serial.eraseExternalFlashSector(base + i * images.SECTOR_SIZE, timestamp);
                 }
 
-                ui.log(`写入${table.label}…`, "info");
-                for (const chunk of images.writeChunks(bytes)) {
-                    await serial.writeExternalFlashChunk(table.base + chunk.address, chunk.data, timestamp);
+                ui.log(`写入${label}…`, "info");
+                for (const chunk of images.writeChunks(data)) {
+                    await serial.writeExternalFlashChunk(base + chunk.address, chunk.data, timestamp);
                     done += chunk.length;
                     ui.updateProgress((done / total) * 100);
                     if ((chunk.address / images.WRITE_CHUNK) % 16 === 0) void ui.paint();
                 }
 
-                ui.log(`校验${table.label}…`, "info");
-                for (const sector of images.crcSectors(bytes)) {
+                ui.log(`校验${label}…`, "info");
+                for (const sector of images.crcSectors(data)) {
                     const actual = await serial.readExternalFlashCrc32(
-                        table.base + sector.address, sector.data.length, timestamp);
+                        base + sector.address, sector.data.length, timestamp);
                     const expected = format.crc32(sector.data) >>> 0;
                     if (actual !== expected) {
-                        throw new Error(`${table.label} 校验失败（0x${(table.base + sector.address).toString(16).toUpperCase()}）`);
+                        throw new Error(`${label} 校验失败（0x${(base + sector.address).toString(16).toUpperCase()}）`);
                     }
                 }
 
-                const probes = [0, Math.floor(bytes.length / 2 / images.WRITE_CHUNK) * images.WRITE_CHUNK,
-                    bytes.length - images.WRITE_CHUNK];
+                const probes = [
+                    0,
+                    Math.max(0, Math.floor(data.length / 2 / images.WRITE_CHUNK) * images.WRITE_CHUNK),
+                    Math.max(0, data.length - images.WRITE_CHUNK)
+                ];
                 for (const offset of probes) {
-                    const expected = bytes.subarray(offset, Math.min(offset + images.WRITE_CHUNK, bytes.length));
+                    const expected = data.subarray(offset, Math.min(offset + images.WRITE_CHUNK, data.length));
                     const actual = await serial.readExternalFlashChunk(
-                        table.base + offset, expected.length, timestamp);
+                        base + offset, expected.length, timestamp);
                     if (expected.length !== actual.length ||
                         !expected.every((value, index) => value === actual[index])) {
-                        throw new Error(`${table.label} 回读失败（0x${(table.base + offset).toString(16).toUpperCase()}）`);
+                        throw new Error(`${label} 回读失败（0x${(base + offset).toString(16).toUpperCase()}）`);
                     }
                 }
+            }
 
+            for (const entry of entries) {
+                const { table, bytes } = entry;
+                if (table.segments && table.segments.length) {
+                    for (const seg of table.segments) {
+                        const data = bytes.subarray(seg.offset, seg.offset + seg.size);
+                        if (data.length !== seg.size) {
+                            throw new Error(`${table.label} 分段长度不正确`);
+                        }
+                        await writeSegment(seg.base, data, `${table.label} ${seg.magic}`);
+                    }
+                } else {
+                    await writeSegment(table.base, bytes, table.label);
+                }
                 ui.log(`${table.label}写入完成`, "success");
             }
 
