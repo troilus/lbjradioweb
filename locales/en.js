@@ -3,6 +3,7 @@ window.UVSTUDIO_LOCALES.en = {
   "flash_catalog_label": "Official F4HWN firmware",
   "flash_catalog_placeholder": "— Select a version —",
   "flashChangelogLbjV5628": "5.6.28: remove multiboot support; unify TDCS/TDC naming as TNC; add TNC log storage",
+  "flashChangelogLbjV5629": "5.6.29: add the Filter option to hide low-quality reports; fix 6/9 paging in the TNC log list.",
   "flash_catalog_or": "or load a local file",
   "flashChangelogK10V005": "0.0.5: no app resume — a radio switched off inside an app boots to the normal channel screen (an app's unsaved settings are no longer committed); 1056 B smaller than 0.0.4, RailRadio 116336 B of 120 KiB",
   "flashChangelogK10V004": "0.0.4: slimmer code; for the all-band radio install the Broadcast app from Apps",

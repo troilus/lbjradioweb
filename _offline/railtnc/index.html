@@ -40,6 +40,10 @@
     <span id="conn-note" class="note">电脑用 Chrome / Edge（USB-C 或 K 头，支持 K1/K10）；K10 的 K 头需在电台菜单关闭 GPS，且信道调制选 LBJ/TDC。</span>
     <div class="pos-control">
       <label class="show-rawonly" title="显示没有车次号的原始页卡片（默认隐藏，和安卓一样）"><input type="checkbox" id="show-rawonly"> 显示原始码</label>
+      <button id="btn-import-lbj-log" class="btn" disabled
+              title="读取电台 LBJ 日志并导入列表（0x018000..0x01BFFF）">导入电台LBJLOG</button>
+      <button id="btn-import-tnc-log" class="btn" disabled
+              title="读取电台 TNC 日志并导入列表（0x01C000..0x01FFFF）">导入电台TNCLOG</button>
       <button id="btn-geo" class="btn">定位</button>
     </div>
   </section>
@@ -265,6 +269,7 @@
 <script src="js/lbj.js?v=17"></script>
 <script src="js/tdcs.js?v=16"></script>
 <script src="js/rail_log.js?v=15"></script>
+<script src="js/radio-log.js?v=1"></script>
 <script src="js/achievements.js?v=2"></script>
 <script src="js/app.js?v=27"></script>
 </body>

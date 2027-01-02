@@ -9,6 +9,7 @@ window.UVSTUDIO_LOCALES.zh = {
   "flashChangelogLbjV5626": "5.6.26: 修复LBJLOG车次类型显示",
   "flashChangelogLbjV5627": "5.6.27: 新增LBJ、TNC车次数据显示（担当、配属(leaf2006/下关)、时刻、始发终到）",
   "flashChangelogLbjV5628": "5.6.28: 去掉多系统支持，TDCS/TDC统一名称改TNC，支持TNC日志保存",
+  "flashChangelogLbjV5629": "5.6.29: 新增“过滤”选项，打开后不显示低质量报文，TNCLOG列表修复6、9翻页。",
   "flashChangelogK10V007": "0.0.7: 修复0静噪不弹窗",
   "flashChangelogK10V006": "0.0.6: 修复 OVERLAY APP BUG",
   "flashChangelogK10V005": "0.0.5: 去掉应用续跑：在 App 里关机后开机回到普通信道界面（App 内未保存的设置不再自动提交）；比 0.0.4 少 1056 B flash，RailRadio 116336 B / 120 KiB",

@@ -130,6 +130,13 @@ flash 目录据此按机型过滤（K1 隐藏 `k10.*`，K10 只显示 `k10.*`）
   TDCS 合并修正）；改页面只改 `_offline/railtnc/`，跑
   `node --test _offline/railtnc/js/*.test.js`。页面其余行为（TDCS 合并、接收日志、
   原始报文、填充短页）见固件仓库 AGENTS.md 的 RAIL TNC 一节。
+
+- `/tnc/` 新增“导入电台LBJLOG”“导入电台TNCLOG”两个按钮：经 0x0738 读取
+  0x018000/0x01C000 两个 16 KiB 日志区，`_offline/railtnc/js/radio-log.js`
+  解析记录，TNC 的 45 B 原始帧再交给 `RailTdcs.parse()`。导入条目带
+  `imported`/`importKey`，不和实时卡片合并，也不触发新数据提示；`ENTRY_KEEP`
+  提高到 600 以容纳 512 条 LBJ + 256 条 TNC 日志。改完运行
+  `python _offline/build_single.py` 重新生成 `tnc/index.html`。
 - **K 头蓝牙适配器**（BF_Writer CD22 等）：`js/ble.js` 选路顺序是 `0xFF12`（K10）→
   `0xFF02` 写 / `0xFF01` indicate → 同服务 writeNR+notify → 同服务 write+notify →
   回环 → 兜底，`AE10` 永不作为写口。`0xFF00` 里的 `AE01/AE02` 是 BLE 层回环；
@@ -210,7 +217,8 @@ LBJRADIO-cn / LBJRADIO-font 5.6.23 的更新日志 key 是
 `flashChangelogLbjV5623`；LBJRADIO-font 5.6.24 是 `flashChangelogLbjV5624`，
 5.6.25 是 `flashChangelogLbjV5625`，5.6.26 是 `flashChangelogLbjV5626`，
 5.6.27（LBJRADIO-font）是 `flashChangelogLbjV5627`，5.6.28 是
-`flashChangelogLbjV5628`（去掉多系统支持、TDCS/TDC 统一为 TNC、TNC 日志保存）。
+`flashChangelogLbjV5628`（去掉多系统支持、TDCS/TDC 统一为 TNC、TNC 日志保存），
+5.6.29 是 `flashChangelogLbjV5629`（过滤选项、TNC 日志 6/9 翻页）。
 车次日志页有“读取列车接近预警日志”（LBJ，0x018000..0x01BFFF，512×32 B）和
 “读取车次号校核日志”（TNC，0x01C000..0x01FFFF，256×64 B，原始 45 B 帧）两个
 按钮，分别导出 CSV/原始 16 KiB 镜像；`js/lbj-log.js` 和 `js/tnc-log.js` 保持与

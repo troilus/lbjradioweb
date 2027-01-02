@@ -997,6 +997,10 @@ canvas.wave {
     <span id="conn-note" class="note">电脑用 Chrome / Edge（USB-C 或 K 头，支持 K1/K10）；K10 的 K 头需在电台菜单关闭 GPS，且信道调制选 LBJ/TDC。</span>
     <div class="pos-control">
       <label class="show-rawonly" title="显示没有车次号的原始页卡片（默认隐藏，和安卓一样）"><input type="checkbox" id="show-rawonly"> 显示原始码</label>
+      <button id="btn-import-lbj-log" class="btn" disabled
+              title="读取电台 LBJ 日志并导入列表（0x018000..0x01BFFF）">导入电台LBJLOG</button>
+      <button id="btn-import-tnc-log" class="btn" disabled
+              title="读取电台 TNC 日志并导入列表（0x01C000..0x01FFFF）">导入电台TNCLOG</button>
       <button id="btn-geo" class="btn">定位</button>
     </div>
   </section>
@@ -5626,7 +5630,10 @@ canvas.wave {
         while (j < this.entries.length) {
           const other = this.entries[j];
           const otherTrain = other.trainKey || other.sessTrainKey || '';
-          const dup = otherTrain && otherTrain === keptTrain &&
+          /* Imported radio-log cards stay separate from live cards and from
+           * other imported records of the same train. */
+          if (!!keep.imported !== !!other.imported) { j++; continue; }
+          const dup = !keep.imported && otherTrain && otherTrain === keptTrain &&
             inWindow(keep.time, other.time, MERGE_TRAIN_MS) &&
             regCompatible(keep, other);
           if (dup) {
@@ -6194,6 +6201,9 @@ canvas.wave {
       const sorted = this.entries.slice()
         .sort((a, b) => (b.time || 0) - (a.time || 0));
       for (const e of sorted) {
+        /* Radio-log imports are snapshots, not live reports: never fold them
+         * into a live card or into another imported record. */
+        if (e.imported) { keep.push(e); continue; }
         const key = e.trainNo > 0 ? 'n' + e.trainNo : 'i' + e.id;
         const first = seen.get(key);
         if (!first) {
@@ -6516,6 +6526,204 @@ canvas.wave {
   }
 
   return { create, describeLbj, clock, MAX_LINES };
+});
+
+</script>
+<script>
+/* Radio flash log readers for the TNC page.
+ *
+ * The two log zones are read over 0x0738 and parsed here without touching the
+ * radio: LBJ at 0x018000 (512 x 32 B) and TNC at 0x01C000 (256 x 64 B).
+ * Mirrors the record layout of App/app/lbj_log.c and App/app/tnc_log.c; the
+ * TNC records keep their raw 45-byte frame so RailTdcs.parse() can decode it.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.RailRadioLog = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const COMMIT = 0xA5;
+  const EMPTY = 0xFF;
+  const LBJ_BASE = 0x018000;
+  const LBJ_SIZE = 0x4000;
+  const LBJ_REC = 32;
+  const TNC_BASE = 0x01C000;
+  const TNC_SIZE = 0x4000;
+  const TNC_REC = 64;
+  const TNC_FRAME = 45;
+
+  const F_SPD = 0x02;
+  const F_KM = 0x04;
+  const F_MDL = 0x08;
+  const F_LOC = 0x10;
+  const F_RT = 0x20;
+  const F_RT_PACKED = 0x80;
+  const SPD_NONE = 0xFFFF;
+  const KM_NONE = 0xFFFFFF;
+  const MDL_NONE = 0xFFFF;
+  const DIR_DN = 1;
+  const DIR_UP = 2;
+  const TIME_WALL = 0x10000;
+  const RT_NONE = 0xFFF;
+  const RT_ASCII = 0xF00;
+  const WALL_NONE = 0xFFFFFFFF;
+  const WALL_HM = 0x80000000;
+
+  function crc8(bytes) {
+    let crc = 0x5A;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i] & 0xFF;
+      for (let bit = 0; bit < 8; bit++) {
+        crc = (crc & 0x80) ? ((crc << 1) ^ 0x31) & 0xFF : (crc << 1) & 0xFF;
+      }
+    }
+    return crc;
+  }
+
+  function bcdDigits(bytes, count) {
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const n = (i % 2 === 0) ? (bytes[i >> 1] >> 4) : (bytes[i >> 1] & 0x0F);
+      out.push(n === 0x0F ? null : n);
+    }
+    return out;
+  }
+
+  function asciiField(bytes) {
+    let text = '';
+    for (let i = 0; i < bytes.length; i++) {
+      const c = bytes[i];
+      if (c === 0 || c === EMPTY) continue;
+      text += c < 0x80 ? String.fromCharCode(c) : '\uFFFD';
+    }
+    return text;
+  }
+
+  function gb2312Char(hi, lo) {
+    try {
+      return new TextDecoder('gb2312').decode(new Uint8Array([hi, lo]));
+    } catch (e) {
+      return '?';
+    }
+  }
+
+  function routeField(rec, flags) {
+    if (!(flags & F_RT)) return '';
+    if (!(flags & F_RT_PACKED)) return asciiField(rec.subarray(17, 21));
+    const b = [rec[17], rec[18], rec[19], rec[20], rec[28], rec[29]];
+    let out = '';
+    for (let i = 0; i < 4; i++) {
+      let code = 0;
+      for (let k = 0; k < 12; k++) {
+        const bit = 12 * i + k;
+        if (b[bit >> 3] & (1 << (bit & 7))) code |= 1 << k;
+      }
+      if (code === RT_NONE) continue;
+      if (code >= RT_ASCII && code < RT_ASCII + 0x60)
+        out += String.fromCharCode(code - RT_ASCII + 0x20);
+      else if (code < 3755)
+        out += gb2312Char(0xB0 + Math.floor(code / 94), 0xA1 + (code % 94));
+    }
+    return out;
+  }
+
+  /* Local wall-clock minutes since 2024-01-01 -> ms. The local base keeps the
+   * printed HH:MM identical to the radio's wall clock in any timezone. */
+  const LOCAL_WALL_BASE = new Date(2024, 0, 1, 0, 0, 0, 0).getTime();
+
+  function wallMs(minutes) {
+    return LOCAL_WALL_BASE + minutes * 60000;
+  }
+
+  function lbjWallMs(timer) {
+    if (timer >= TIME_WALL && timer < 0x3F0000) return wallMs(timer - TIME_WALL);
+    return 0;
+  }
+
+  function parseLbjLog(image) {
+    if (!image) throw new Error('LBJ log image is empty');
+    if (image.length !== LBJ_SIZE)
+      throw new Error('LBJ log image size ' + image.length + ' (expected ' + LBJ_SIZE + ')');
+    const rows = [];
+    let badCrc = 0;
+    let unwritten = 0;
+    for (let off = 0; off < LBJ_SIZE; off += LBJ_REC) {
+      const rec = image.subarray(off, off + LBJ_REC);
+      if (rec[31] !== COMMIT) { unwritten++; continue; }
+      if (rec[30] !== crc8(rec.subarray(0, 30))) { badCrc++; continue; }
+      const view = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+      const flags = rec[0];
+      const pref = asciiField(rec.subarray(1, 3));
+      const digits = bcdDigits(rec.subarray(3, 6), 6)
+        .filter((d) => d !== null).join('');
+      const loco = bcdDigits(rec.subarray(13, 17), 8)
+        .filter((d) => d !== null).join('');
+      const spd = view.getUint16(6, true);
+      const km = rec[8] | (rec[9] << 8) | (rec[10] << 16);
+      const mdl = view.getUint16(11, true);
+      const dirByte = rec[23];
+      const dr = dirByte & 0x03;
+      const timer = ((dirByte >> 2) << 16) | view.getUint16(26, true);
+      rows.push({
+        seq: view.getUint16(24, true),
+        wallMs: lbjWallMs(timer),
+        uptime: timer < TIME_WALL ? timer : 0,
+        pref,
+        digits,
+        train: (digits || pref) ? pref + digits : '',
+        direction: dr === DIR_DN ? 'DN' : dr === DIR_UP ? 'UP' : '',
+        speed: (!(flags & F_SPD) || spd === SPD_NONE) ? '' : spd,
+        km: (!(flags & F_KM) || km === KM_NONE) ? '' : (km / 10).toFixed(1),
+        modelCode: (!(flags & F_MDL) || mdl === MDL_NONE) ? null : mdl,
+        loco: (flags & F_LOC) ? loco : '',
+        route: (flags & F_RT) ? routeField(rec, flags) : '',
+      });
+    }
+    rows.sort((a, b) => a.seq - b.seq);
+    return { rows, badCrc, unwritten };
+  }
+
+  function tncWallMs(wall) {
+    if (wall === WALL_NONE) return 0;
+    if (wall & WALL_HM) {
+      const md = wall & 0xFFFF;
+      return md < 1440 ? wallMs(md) : 0;
+    }
+    return (wall >= TIME_WALL && wall < 0x3F0000)
+      ? wallMs(wall - TIME_WALL) : 0;
+  }
+
+  function parseTncLog(image) {
+    if (!image) throw new Error('TNC log image is empty');
+    if (image.length !== TNC_SIZE)
+      throw new Error('TNC log image size ' + image.length + ' (expected ' + TNC_SIZE + ')');
+    const rows = [];
+    let badCrc = 0;
+    let unwritten = 0;
+    for (let off = 0; off < TNC_SIZE; off += TNC_REC) {
+      const rec = image.subarray(off, off + TNC_REC);
+      if (rec[63] !== COMMIT) { unwritten++; continue; }
+      if (rec[62] !== crc8(rec.subarray(0, 62))) { badCrc++; continue; }
+      const view = new DataView(rec.buffer, rec.byteOffset, rec.byteLength);
+      const wall = view.getUint32(4, true);
+      rows.push({
+        seq: view.getUint16(0, true),
+        uptime: view.getUint16(2, true),
+        wallMs: tncWallMs(wall),
+        rssi: view.getInt16(53, true),
+        frame: rec.slice(8, 8 + TNC_FRAME),
+      });
+    }
+    rows.sort((a, b) => a.seq - b.seq);
+    return { rows, badCrc, unwritten };
+  }
+
+  return {
+    LBJ_BASE, LBJ_SIZE, TNC_BASE, TNC_SIZE,
+    parseLbjLog, parseTncLog,
+  };
 });
 
 </script>
@@ -8713,6 +8921,7 @@ canvas.wave {
     rssiHistory: [],
     lastNewLbj: 0,
     lastNewTdcs: 0,
+    logImporting: false,            /* a flash log import is in flight */
     lbjStore: new RailLbj.LbjStore(),
     tdcsStore: new RailTdcs.TdcsStore(),
   };
@@ -8749,7 +8958,7 @@ canvas.wave {
    * field except trainNo/speed/route, so an old store renders as NaN. */
   const STORE_KEY = 'railtnc-store-v2';
   const WAVE_KEEP = 20;          /* waveform kept for the newest entries  */
-  const ENTRY_KEEP = 200;
+  const ENTRY_KEEP = 600;        /* room for the 512 LBJ + 256 TNC flash log */
   let saveTimer = null;
 
   function packWave(w) {
@@ -10242,6 +10451,13 @@ canvas.wave {
         ? 'K10 蓝牙只走原厂协议，本页的频道/设置编辑器需要 USB-C 连接'
         : '电台设置 / 信道编辑';
     }
+    /* The two flash logs live in the resident firmware and are read with
+     * 0x0738; the stock K10 protocol and the bit-pipe app do not answer it. */
+    const logOk = on && state.proto === 'k5' && !state.logImporting;
+    for (const id of ['btn-import-lbj-log', 'btn-import-tnc-log']) {
+      const el = $(id);
+      if (el) el.disabled = !logOk;
+    }
   }
 
   async function sendCommand(cmd, arg) {
@@ -10397,7 +10613,7 @@ canvas.wave {
     }
   }
 
-  async function readFlashRange(address, length) {
+  async function readFlashRange(address, length, onProgress) {
     const out = new Uint8Array(length);
     let done = 0;
     while (done < length) {
@@ -10413,8 +10629,145 @@ canvas.wave {
       const got = reply[4] | (reply[5] << 8);
       out.set(reply.subarray(7, 7 + Math.min(got, n)), done);
       done += n;
+      if (onProgress) onProgress(done / length);
     }
     return out;
+  }
+
+  /* ---- radio flash logs -> the normal LBJ / TNC lists --------------------
+   * LBJ records hold the summary only (no raw page and no coordinates), so an
+   * imported card shows just the fields the log has. TNC records keep the raw
+   * 45-byte frame, which RailTdcs.parse() turns into the same entry shape as a
+   * live report. Imported entries carry an importKey and are never merged into
+   * a live card; importing the same zone twice skips what is already here. */
+  function importLbjImage(image) {
+    const res = globalThis.RailRadioLog.parseLbjLog(image);
+    const store = state.lbjStore;
+    const now = Date.now();
+    const have = new Set(store.entries.map((e) => e.importKey).filter(Boolean));
+    let maxUp = 0;
+    for (const row of res.rows) if (row.uptime > maxUp) maxUp = row.uptime;
+    let added = 0;
+    let duplicate = 0;
+    for (const row of res.rows) {
+      const key = 'lbj:' + row.seq + ':' + row.wallMs + ':' + row.train;
+      if (have.has(key)) { duplicate++; continue; }
+      const pref = String(row.pref || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+      const digits = String(row.digits || '').replace(/[^0-9]/g, '');
+      const trainKey = digits;
+      const trainNumber = digits ? (parseInt(digits, 10) || 0) : 0;
+      const speed = row.speed === '' ? '-' : String(row.speed);
+      const km = row.km === '' ? '-' : row.km;
+      const hasShort = row.speed !== '' || row.km !== '' || !!digits;
+      const hasDetail = row.modelCode != null || !!row.loco || !!row.route;
+      const det = hasDetail;
+      const merged = hasShort && hasDetail;
+      let model = '';
+      if (row.modelCode != null) {
+        const nm = RailLbj.modelName(row.modelCode);
+        model = (nm && nm !== '--') ? nm : String(row.modelCode);
+      }
+      const time = row.wallMs ||
+        (now - Math.max(0, maxUp - (row.uptime || 0)) * 1000);
+      const dir = row.direction || '--';
+      const func = dir === 'UP' ? 3 : dir === 'DN' ? 1 : 0;
+      const e = {
+        id: store.nextId++, time, firstTime: time, hits: 1,
+        imported: true, importKey: key, source: 'radio-lbj-log', logSeq: row.seq,
+        addr: hasDetail ? 1234002 : 1234000, func, err: 0, cor: 0,
+        bcd: '', len: 0, report: true, det, merged,
+        hasShort, hasDetail, have: hasShort || hasDetail,
+        rssi: 0, tMs: 0, wave: null, raw: [],
+        dir, pref, trainKey, trainNumber, speed, km,
+        model, modelCode: row.modelCode, reg: row.loco, route: row.route,
+        quality: 0, rawOnly: !(trainNumber > 0),
+        lastShortTime: hasShort ? time : undefined,
+        lastDetailTime: hasDetail ? time : undefined,
+      };
+      e.trainNo = trainKey ? RailLbj.displayTrain(pref, trainKey) : '--';
+      e.displayTrain = RailLbj.entryTrainNo(e);
+      e.shownSpeed = RailLbj.entryShownSpeed(e);
+      e.shownKm = RailLbj.entryShownKm(e);
+      store.entries.push(e);
+      have.add(key);
+      added++;
+    }
+    if (added) {
+      store.version = (store.version || 0) + 1;
+      state.lastNewLbj = Math.max(state.lastNewLbj, store.nextId - 1);
+    }
+    return { added, duplicate, badCrc: res.badCrc };
+  }
+
+  function importTncImage(image) {
+    const res = globalThis.RailRadioLog.parseTncLog(image);
+    const store = state.tdcsStore;
+    const now = Date.now();
+    const have = new Set(store.entries.map((e) => e.importKey).filter(Boolean));
+    let maxUp = 0;
+    for (const row of res.rows) if (row.uptime > maxUp) maxUp = row.uptime;
+    let added = 0;
+    let duplicate = 0;
+    let badFrame = 0;
+    for (const row of res.rows) {
+      const key = 'tnc:' + row.seq + ':' + row.wallMs + ':' + row.rssi;
+      if (have.has(key)) { duplicate++; continue; }
+      const m = RailTdcs.parse(row.frame);
+      if (!m) { badFrame++; continue; }
+      const time = row.wallMs ||
+        (now - Math.max(0, maxUp - (row.uptime || 0)) * 1000);
+      m.time = time;
+      m.rssi = row.rssi;
+      m.tMs = 0;
+      m.wave = null;
+      const e = Object.assign({}, m, {
+        id: store.nextId++, time, firstTime: time, hits: 1,
+        imported: true, importKey: key, source: 'radio-tnc-log', logSeq: row.seq,
+      });
+      store.entries.unshift(e);
+      have.add(key);
+      added++;
+    }
+    if (added) {
+      store.version = (store.version || 0) + 1;
+      state.lastNewTdcs = Math.max(state.lastNewTdcs, store.nextId - 1);
+    }
+    return { added, duplicate, badCrc: res.badCrc, badFrame };
+  }
+
+  async function importRadioLog(kind) {
+    if (state.logImporting) return;
+    if (!state.link || state.proto !== 'k5') {
+      note('先连接常驻固件（USB 或蓝牙），位流模式和原厂 K10 协议不能读取日志');
+      return;
+    }
+    const lbj = kind === 'lbj';
+    const base = lbj ? RailRadioLog.LBJ_BASE : RailRadioLog.TNC_BASE;
+    const size = lbj ? RailRadioLog.LBJ_SIZE : RailRadioLog.TNC_SIZE;
+    state.logImporting = true;
+    updateControls();
+    note((lbj ? '正在读取电台 LBJ 日志…' : '正在读取电台 TNC 日志…') + ' 0%');
+    try {
+      await beginRadioSession();
+      const image = await readFlashRange(base, size, (f) => {
+        note((lbj ? '正在读取电台 LBJ 日志… ' : '正在读取电台 TNC 日志… ') +
+          Math.round(f * 100) + '%');
+      });
+      const r = lbj ? importLbjImage(image) : importTncImage(image);
+      if (r.added) {
+        scheduleTables();
+        saveState();
+      }
+      const extra = r.badCrc ? '，校验错 ' + r.badCrc + ' 条' : '';
+      const badF = r.badFrame ? '，无效帧 ' + r.badFrame + ' 条' : '';
+      note((lbj ? '已导入 LBJ 日志：新增 ' : '已导入 TNC 日志：新增 ') +
+        r.added + ' 条，重复 ' + r.duplicate + ' 条' + extra + badF);
+    } catch (e) {
+      note('导入失败：' + (e && e.message ? e.message : String(e)));
+    } finally {
+      state.logImporting = false;
+      updateControls();
+    }
   }
 
   async function eraseFlashSector(address) {
@@ -11586,6 +11939,10 @@ canvas.wave {
   const btnTdcs = $('btn-tdcs');
   if (btnLbj) btnLbj.addEventListener('click', () => { requestMode(0); });
   if (btnTdcs) btnTdcs.addEventListener('click', () => { requestMode(1); });
+  const btnImportLbj = $('btn-import-lbj-log');
+  const btnImportTnc = $('btn-import-tnc-log');
+  if (btnImportLbj) btnImportLbj.addEventListener('click', () => { void importRadioLog('lbj'); });
+  if (btnImportTnc) btnImportTnc.addEventListener('click', () => { void importRadioLog('tnc'); });
   $('btn-geo').addEventListener('click', () => {
     if (!navigator.geolocation) {
       note('浏览器不支持定位');

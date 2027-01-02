@@ -327,6 +327,9 @@
       const sorted = this.entries.slice()
         .sort((a, b) => (b.time || 0) - (a.time || 0));
       for (const e of sorted) {
+        /* Radio-log imports are snapshots, not live reports: never fold them
+         * into a live card or into another imported record. */
+        if (e.imported) { keep.push(e); continue; }
         const key = e.trainNo > 0 ? 'n' + e.trainNo : 'i' + e.id;
         const first = seen.get(key);
         if (!first) {

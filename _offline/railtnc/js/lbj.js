@@ -728,7 +728,10 @@
         while (j < this.entries.length) {
           const other = this.entries[j];
           const otherTrain = other.trainKey || other.sessTrainKey || '';
-          const dup = otherTrain && otherTrain === keptTrain &&
+          /* Imported radio-log cards stay separate from live cards and from
+           * other imported records of the same train. */
+          if (!!keep.imported !== !!other.imported) { j++; continue; }
+          const dup = !keep.imported && otherTrain && otherTrain === keptTrain &&
             inWindow(keep.time, other.time, MERGE_TRAIN_MS) &&
             regCompatible(keep, other);
           if (dup) {
