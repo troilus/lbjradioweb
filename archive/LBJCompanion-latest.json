@@ -1,10 +1,9 @@
 {
-  "version": "0.1.6",
-  "versionCode": 24,
-  "published": "2026-12-24",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.6.apk",
+  "version": "0.1.7",
+  "versionCode": 25,
+  "published": "2027-01-02",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.7.apk",
   "notes": [
-    "新增K10支持。",
-    "修复 K10 蓝牙握手收不到 0x02BD。"
+    "新增电台LBJLOG、TNCLOG导入至APP卡片记录"
   ]
 }
