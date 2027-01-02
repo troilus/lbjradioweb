@@ -1,9 +1,9 @@
 {
-  "version": "0.1.7",
-  "versionCode": 25,
+  "version": "0.1.8",
+  "versionCode": 26,
   "published": "2027-01-02",
-  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.7.apk",
+  "url": "https://lbj.xanyi.eu.org/archive/LBJCompanion-v0.1.8.apk",
   "notes": [
-    "新增电台LBJLOG、TNCLOG导入至APP卡片记录"
+    "新增配属显示"
   ]
 }
